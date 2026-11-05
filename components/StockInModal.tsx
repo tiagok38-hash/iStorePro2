@@ -252,11 +252,15 @@ const StockInModal: React.FC<{
             }
 
         } else if (field === 'batteryHealth') {
-            let numericValue = parseInt(String(value), 10);
-            if (isNaN(numericValue)) numericValue = 0;
-            if (numericValue < 0) numericValue = 0;
-            if (numericValue > 100) numericValue = 100;
-            (detail as any)[field] = numericValue;
+            if (value === '') {
+                (detail as any)[field] = '';
+            } else {
+                let numericValue = parseInt(String(value), 10);
+                if (isNaN(numericValue)) numericValue = 0;
+                if (numericValue < 0) numericValue = 0;
+                if (numericValue > 100) numericValue = 100;
+                (detail as any)[field] = numericValue;
+            }
         } else if (field === 'minimumStock') {
             const numericValue = parseInt(String(value), 10);
             (detail as any)[field] = numericValue > 0 ? numericValue : 1;
@@ -410,7 +414,7 @@ const StockInModal: React.FC<{
                     serialNumber: d.serialNumber,
                     imei1: d.imei1,
                     imei2: d.imei2,
-                    batteryHealth: d.batteryHealth,
+                    batteryHealth: d.batteryHealth !== undefined && String(d.batteryHealth) !== '' ? Number(d.batteryHealth) : 100,
                     condition: d.condition,
                     warranty: d.warranty,
                     storageLocation: d.storageLocation,
@@ -659,7 +663,7 @@ const StockInModal: React.FC<{
     );
 
     const renderUniqueMode = () => {
-        const hasAppleItems = details.some(d => d.isApple && d.condition === 'Seminovo');
+        const hasAppleItems = details.some(d => !['novo', 'cpo'].includes((d.condition || '').trim().toLowerCase()));
 
         return (
             <>
@@ -752,8 +756,8 @@ const StockInModal: React.FC<{
                                     </td>
                                     {hasAppleItems && (
                                         <td className="p-1 text-center">
-                                            {detail.isApple && detail.condition === 'Seminovo' ? (
-                                                <input type="number" value={detail.batteryHealth} onChange={e => handleDetailChange(index, 'batteryHealth', e.target.value)} className={`${inputClasses} h-9 w-full text-center`} />
+                                            {!['novo', 'cpo'].includes((detail.condition || '').trim().toLowerCase()) ? (
+                                                <input type="number" placeholder="100" value={detail.batteryHealth} onChange={e => handleDetailChange(index, 'batteryHealth', e.target.value)} className={`${inputClasses} h-9 w-full text-center`} />
                                             ) : (
                                                 <span className="text-muted text-center block">-</span>
                                             )}
@@ -865,11 +869,11 @@ const StockInModal: React.FC<{
                                                 {warrantyOptions.map(w => <option key={w.id} value={w.name}>{w.name}</option>)}
                                             </select>
                                         </div>
-                                        {detail.isApple && detail.condition === 'Seminovo' && (
+                                        {!['novo', 'cpo'].includes((detail.condition || '').trim().toLowerCase()) && (
                                             <div className="flex flex-col">
                                                 <label className="text-[9px] font-bold text-muted uppercase mb-0.5">Saúde Bateria</label>
                                                 <div className="relative">
-                                                    <input type="number" value={detail.batteryHealth} onChange={e => handleDetailChange(index, 'batteryHealth', e.target.value)} className={`${inputClassesCompact} h-9 text-center font-bold text-blue-600 pr-5 rounded-md`} />
+                                                    <input type="number" placeholder="100" value={detail.batteryHealth} onChange={e => handleDetailChange(index, 'batteryHealth', e.target.value)} className={`${inputClassesCompact} h-9 text-center font-bold text-blue-600 pr-5 rounded-md`} />
                                                     <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted">%</span>
                                                 </div>
                                             </div>

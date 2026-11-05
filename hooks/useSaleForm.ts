@@ -136,6 +136,8 @@ export const useSaleForm = ({
                         storage: (item as any).storage ?? product?.storage ?? null,
                         condition: (item as any).condition || product?.condition || '',
                         batteryHealth: (item as any).batteryHealth ?? product?.batteryHealth ?? null,
+                        warranty: (item as any).warranty || product?.warranty || '',
+                        observations: (item as any).observations || product?.observations || '',
                     } as unknown as CartItem;
                 }).filter((item): item is CartItem => item !== null);
                 setCart(reconstructedCart as CartItem[]);
@@ -187,7 +189,13 @@ export const useSaleForm = ({
         const existingItem = cart.find(item => item.id === product.id);
         if (isUnique && existingItem) { showToast('Este produto é único e já está no carrinho.', 'warning'); return; }
         setSelectedPriceType(priceType);
-        setProductToConfirm(product);
+        const isNotNewOrCpo = product.condition && !['novo', 'cpo'].includes(product.condition.trim().toLowerCase());
+        setProductToConfirm({
+            ...product,
+            batteryHealth: (product.batteryHealth !== undefined && product.batteryHealth !== null && Number(product.batteryHealth) > 0)
+                ? Number(product.batteryHealth)
+                : (isNotNewOrCpo ? 100 : product.batteryHealth),
+        });
     }, [cart, showToast]);
 
     const confirmAddToCart = useCallback(() => {
@@ -478,6 +486,14 @@ export const useSaleForm = ({
             items: cart.map(item => {
                 const itemGross = item.salePrice * item.quantity;
                 const itemDiscount = item.discountType === 'R$' ? item.discountValue : itemGross * (item.discountValue / 100);
+                const matchedProduct = products.find(p => p.id === item.id);
+                const resolvedCondition = item.condition || matchedProduct?.condition || '';
+                const isNotNewOrCpo = resolvedCondition && !['novo', 'cpo'].includes(resolvedCondition.trim().toLowerCase());
+                const rawBat = (item.batteryHealth !== undefined && item.batteryHealth !== null && String(item.batteryHealth) !== '' && Number(item.batteryHealth) > 0)
+                    ? Number(item.batteryHealth)
+                    : (matchedProduct?.batteryHealth !== undefined && matchedProduct?.batteryHealth !== null && Number(matchedProduct.batteryHealth) > 0
+                        ? Number(matchedProduct.batteryHealth)
+                        : (isNotNewOrCpo ? 100 : null));
                 return {
                     productId: item.id,
                     quantity: item.quantity,
@@ -494,13 +510,15 @@ export const useSaleForm = ({
                     imei1: item.imei1 || '',
                     imei2: item.imei2 || '',
                     serialNumber: item.serialNumber || '',
-                    barcode: item.barcode || '',
-                    sku: item.sku || '',
-                    description: item.description || '',
-                    color: item.color || '',
-                    storage: item.storage ?? null,
-                    condition: item.condition || '',
-                    batteryHealth: item.batteryHealth ?? null,
+                    barcode: (item as any).barcode || (item.barcodes && item.barcodes[0]) || '',
+                    sku: item.sku || matchedProduct?.sku || '',
+                    description: (item as any).description || '',
+                    color: item.color || matchedProduct?.color || '',
+                    storage: item.storage ?? matchedProduct?.storage ?? null,
+                    condition: resolvedCondition,
+                    batteryHealth: rawBat,
+                    warranty: item.warranty || matchedProduct?.warranty || '',
+                    observations: item.observations || matchedProduct?.observations || '',
                 };
             }),
             subtotal, total, payments,

@@ -533,9 +533,11 @@ export interface SaleItem {
     description?: string;
     sku?: string;
     color?: string;
-    storage?: string;
+    storage?: string | number | null;
     condition?: string;
-    batteryHealth?: number;
+    batteryHealth?: number | null;
+    warranty?: string;
+    observations?: string;
 }
 
 export type PaymentMethodType = 'Pix' | 'Dinheiro' | 'Crédito' | 'Débito' | 'Aparelho na Troca' | 'Crediário' | string;

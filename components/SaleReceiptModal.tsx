@@ -3,10 +3,43 @@ import React, { useId, useMemo, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Sale, Product, Customer, User, CompanyInfo, ReceiptTermParameter, WarrantyParameter } from '../types.ts';
 import { formatCurrency, getCompanyInfo, getReceiptTerms, getWarranties } from '../services/mockApi.ts';
+import { mapProduct } from '../services/productService.ts';
+import { supabase } from '../supabaseClient.ts';
 import { CloseIcon, PrinterIcon, SpinnerIcon, WhatsAppIcon, EnvelopeIcon, DocumentTextIcon } from './icons.tsx';
 import { CarnetPrintButton } from './print/CarnetPrintButton.tsx';
 import { CreditInstallment } from '../types.ts';
 import { shareViaWhatsApp, shareViaEmail, downloadReceiptPDF } from '../utils/receiptShare.ts';
+
+const resolveReceiptItemData = (item: Sale['items'][number], product?: Product) => {
+    const condition = (product?.condition || (item as any).condition || '').trim();
+    const warranty = (product?.warranty || (item as any).warranty || '').trim();
+    const sku = (product?.sku || (item as any).sku || '').trim();
+    const observations = (product?.observations || (item as any).observations || '').trim();
+
+    const itemBat = (item as any).batteryHealth !== undefined && (item as any).batteryHealth !== null && (item as any).batteryHealth !== ''
+        ? Number((item as any).batteryHealth)
+        : null;
+    const prodBat = product?.batteryHealth !== undefined && product?.batteryHealth !== null && (product?.batteryHealth as any) !== ''
+        ? Number(product.batteryHealth)
+        : null;
+
+    const batteryHealth = (itemBat !== null && !isNaN(itemBat) && itemBat > 0)
+        ? itemBat
+        : (prodBat !== null && !isNaN(prodBat) && prodBat > 0 ? prodBat : null);
+
+    const condLower = condition.toLowerCase();
+    const isNotNewOrCpo = condLower !== 'novo' && condLower !== 'cpo';
+    const showBatteryHealth = batteryHealth !== null && batteryHealth > 0 && isNotNewOrCpo;
+
+    return {
+        condition,
+        warranty,
+        sku,
+        observations,
+        batteryHealth,
+        showBatteryHealth,
+    };
+};
 
 const formatDateTime = (dateString: string) => new Date(dateString).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -138,36 +171,37 @@ const A4Layout: React.FC<ReceiptLayoutProps> = ({ sale, productMap, customer, sa
                             </tr>
                         </thead>
                         <tbody>
-                            {sale.items.map(item => {
+                            {sale.items.map((item, idx) => {
                                 const product = productMap[item.productId];
-                                const warrantyExp = getWarrantyExpiration(sale.date, product?.warranty || '', warranties);
+                                const { condition, warranty, sku, observations, batteryHealth, showBatteryHealth } = resolveReceiptItemData(item, product);
+                                const warrantyExp = getWarrantyExpiration(sale.date, warranty, warranties);
                                 return (
-                                    <tr key={item.productId}>
+                                    <tr key={`${item.productId}-${idx}`}>
                                         <td className="px-1.5 py-0.5 align-top border border-black">
-                                            <p className="font-semibold leading-tight">{`SKU:${product?.sku || ''} ${product?.model || item.productName || item.model || 'Produto'}`}</p>
+                                            <p className="font-semibold leading-tight">{`${sku ? `SKU:${sku} ` : ''}${product?.model || item.productName || item.model || 'Produto'}`}</p>
                                             <div className="text-[8px] text-gray-600 leading-tight">
                                                 {(product?.imei1 || item.imei1) && <span>IMEI1: {product?.imei1 || item.imei1} </span>}
                                                 {(product?.imei2 || item.imei2) && <span>IMEI2: {product?.imei2 || item.imei2} </span>}
                                                 {(product?.serialNumber || item.serialNumber) && <span>S/N: {product?.serialNumber || item.serialNumber} </span>}
                                                 {(product?.barcode || item.barcode) && <span>EAN: {product?.barcode || item.barcode} </span>}
-                                                <span>{product?.condition || (item as any).condition}</span>
+                                                {condition && <span>{condition}</span>}
                                             </div>
                                             {(product?.description || item.description) && (
                                                 <p className="text-[7px] text-gray-500 italic leading-tight mt-0.5 line-clamp-1">
                                                     {product?.description || item.description}
                                                 </p>
                                             )}
-                                            {(warrantyExp || (product?.batteryHealth !== undefined && product?.batteryHealth > 0 && product?.condition !== 'Novo' && product?.condition !== 'CPO')) && (
+                                            {(warrantyExp || showBatteryHealth) && (
                                                 <p className="text-[8px] text-gray-700 leading-tight">
                                                     {warrantyExp && `Garantia até ${warrantyExp}`}
-                                                    {product?.batteryHealth !== undefined && product?.batteryHealth > 0 && product?.condition !== 'Novo' && product?.condition !== 'CPO' && (
-                                                        <span>{warrantyExp ? ' • ' : ''}🔋 Saúde da Bateria: {product.batteryHealth}%</span>
+                                                    {showBatteryHealth && (
+                                                        <span className="font-semibold text-black">{warrantyExp ? ' • ' : ''}🔋 Saúde da Bateria: {batteryHealth}%</span>
                                                     )}
                                                 </p>
                                             )}
-                                            {product?.observations && (
+                                            {observations && (
                                                 <p className="text-[8px] text-amber-700 leading-tight italic mt-0.5">
-                                                    Obs: {product.observations}
+                                                    Obs: {observations}
                                                 </p>
                                             )}
                                         </td>
@@ -206,6 +240,7 @@ const A4Layout: React.FC<ReceiptLayoutProps> = ({ sale, productMap, customer, sa
                                             {p.tradeInDetails && (
                                                 <p className="text-[8px] text-gray-600 italic leading-tight">
                                                     Troca: {p.tradeInDetails.model}
+                                                    {p.tradeInDetails.batteryHealth ? ` • Bat: ${p.tradeInDetails.batteryHealth}%` : ''}
                                                 </p>
                                             )}
                                         </div>
@@ -300,23 +335,25 @@ const ThermalLayout: React.FC<ReceiptLayoutProps> = ({ sale, productMap, custome
             <p className="text-center font-bold">RECIBO DE VENDA</p>
             <div className="border-t-2 border-dashed border-black my-2"></div>
             <div className="space-y-1">
-                {sale.items.map(item => {
+                {sale.items.map((item, idx) => {
                     const product = productMap[item.productId];
-                    const warrantyExp = getWarrantyExpiration(sale.date, product?.warranty || '', warranties);
+                    const { condition, warranty, observations, batteryHealth, showBatteryHealth } = resolveReceiptItemData(item, product);
+                    const warrantyExp = getWarrantyExpiration(sale.date, warranty, warranties);
 
                     return (
-                        <div key={item.productId} className="mb-1">
+                        <div key={`${item.productId}-${idx}`} className="mb-1">
                             <p className="font-bold">{product?.model || item.productName || item.model || 'Produto desconhecido'}</p>
                             <div className="flex justify-between text-[10px]">
                                 <span>{item.quantity} x {formatCurrency(item.unitPrice)}</span>
                                 <span>{formatCurrency(item.unitPrice * item.quantity)}</span>
                             </div>
                             <div className="text-[9px] text-gray-700">
-                                {(product?.serialNumber || product?.imei1 || product?.barcode || item.serialNumber || item.imei1 || item.barcode) && (
+                                {(product?.serialNumber || product?.imei1 || product?.barcode || item.serialNumber || item.imei1 || item.barcode || condition) && (
                                     <p>
                                         {(product?.serialNumber || item.serialNumber) && `S/N: ${product?.serialNumber || item.serialNumber} `}
                                         {(product?.imei1 || item.imei1) && `IMEI: ${product?.imei1 || item.imei1} `}
-                                        {(product?.barcode || item.barcode) && `EAN: ${product?.barcode || item.barcode}`}
+                                        {(product?.barcode || item.barcode) && `EAN: ${product?.barcode || item.barcode} `}
+                                        {condition && `${condition}`}
                                     </p>
                                 )}
                                 {(product?.description || item.description) && (
@@ -325,11 +362,11 @@ const ThermalLayout: React.FC<ReceiptLayoutProps> = ({ sale, productMap, custome
                                 {warrantyExp && (
                                     <p className="font-semibold italic">Garantia válida até {warrantyExp}</p>
                                 )}
-                                {product?.batteryHealth !== undefined && product?.batteryHealth > 0 && product?.condition !== 'Novo' && product?.condition !== 'CPO' && (
-                                    <p className="font-semibold">Bateria: {product.batteryHealth}%</p>
+                                {showBatteryHealth && (
+                                    <p className="font-semibold text-black">Saúde da Bateria: {batteryHealth}%</p>
                                 )}
-                                {product?.observations && (
-                                    <p className="italic text-[9px] text-amber-700">Obs: {product.observations}</p>
+                                {observations && (
+                                    <p className="italic text-[9px] text-amber-700">Obs: {observations}</p>
                                 )}
                             </div>
                         </div>
@@ -358,6 +395,7 @@ const ThermalLayout: React.FC<ReceiptLayoutProps> = ({ sale, productMap, custome
                             <p className="text-[10px] pl-2">
                                 * {p.tradeInDetails.model} <br />
                                 {p.tradeInDetails.imei1 ? `IMEI: ${p.tradeInDetails.imei1}` : `S/N: ${p.tradeInDetails.serialNumber}`}
+                                {p.tradeInDetails.batteryHealth ? ` | Bat: ${p.tradeInDetails.batteryHealth}%` : ''}
                             </p>
                         )}
                     </div>
@@ -458,14 +496,48 @@ const SaleReceiptModal: React.FC<{
     users: User[];
     onClose: () => void;
     initialFormat?: 'A4' | 'thermal';
-}> = ({ sale, productMap, customers, users, onClose, initialFormat = 'thermal' }) => {
+    format?: 'A4' | 'thermal';
+}> = ({ sale, productMap, customers, users, onClose, initialFormat, format: formatProp }) => {
     const uniqueId = useId().replace(/:/g, '');
-    const [format, setFormat] = useState<'A4' | 'thermal'>(initialFormat);
+    const [format, setFormat] = useState<'A4' | 'thermal'>(formatProp || initialFormat || 'thermal');
     const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
     const [receiptTerms, setReceiptTerms] = useState<ReceiptTermParameter[]>([]);
     const [warranties, setWarranties] = useState<WarrantyParameter[]>([]);
+    const [fetchedProducts, setFetchedProducts] = useState<Record<string, Product>>({});
     const [loading, setLoading] = useState(true);
     const [sharing, setSharing] = useState<'whatsapp' | 'email' | 'pdf' | null>(null);
+
+    useEffect(() => {
+        const fetchMissingProducts = async () => {
+            if (!sale?.items?.length) return;
+            const missingIds = sale.items
+                .map(i => i.productId)
+                .filter(id => id && (!productMap[id] || productMap[id].batteryHealth === undefined || productMap[id].batteryHealth === null));
+            if (missingIds.length === 0) return;
+            try {
+                const { data } = await supabase
+                    .from('products')
+                    .select('*')
+                    .in('id', Array.from(new Set(missingIds)));
+                if (data && data.length > 0) {
+                    const map: Record<string, Product> = {};
+                    data.forEach(p => {
+                        const mapped = mapProduct(p);
+                        map[mapped.id] = mapped;
+                    });
+                    setFetchedProducts(prev => ({ ...prev, ...map }));
+                }
+            } catch (err) {
+                console.warn('[SaleReceiptModal] Failed to fetch missing products:', err);
+            }
+        };
+        fetchMissingProducts();
+    }, [sale?.id, sale?.items, productMap]);
+
+    const mergedProductMap = useMemo(() => ({
+        ...productMap,
+        ...fetchedProducts,
+    }), [productMap, fetchedProducts]);
 
     useEffect(() => {
         const loadData = async () => {
@@ -517,7 +589,7 @@ const SaleReceiptModal: React.FC<{
         }, 100);
     };
 
-    const layoutProps = { sale, productMap, customer, salesperson, companyInfo, activeTerm, totalPaid, totalItems, totalFees, warranties };
+    const layoutProps = { sale, productMap: mergedProductMap, customer, salesperson, companyInfo, activeTerm, totalPaid, totalItems, totalFees, warranties };
 
     return createPortal(
         <div id={`print-modal-overlay-${uniqueId}`} className="fixed inset-0 lg:inset-0 bg-black bg-opacity-70 flex justify-center items-start z-[300000] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] px-2 sm:p-4 lg:py-8 print:inset-0 print:p-0 print:bg-white overflow-y-auto">

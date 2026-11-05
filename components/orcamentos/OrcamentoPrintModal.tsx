@@ -64,7 +64,11 @@ const A4LayoutOrcamento: React.FC<{
                         <tr key={idx} className="border-b border-gray-100">
                             <td className="px-2 py-3">
                                 <p className="font-bold leading-tight">{item.nome_produto_snapshot}</p>
-                                <p className="text-[10px] text-gray-500">REF: {item.sku_snapshot}</p>
+                                <p className="text-[10px] text-gray-500">
+                                    REF: {item.sku_snapshot}
+                                    {item.metadata_snapshot?.condition ? ` • ${item.metadata_snapshot.condition}` : ''}
+                                    {item.metadata_snapshot?.batteryHealth && !['novo', 'cpo'].includes((item.metadata_snapshot?.condition || '').trim().toLowerCase()) ? ` • 🔋 Saúde da Bateria: ${item.metadata_snapshot.batteryHealth}%` : ''}
+                                </p>
                             </td>
                             <td className="px-2 py-3 text-center font-medium">{item.quantidade}</td>
                             <td className="px-2 py-3 text-right">{formatCurrency(item.preco_unitario_snapshot)}</td>
@@ -159,6 +163,9 @@ const ThermalLayoutOrcamento: React.FC<{
                 {(orcamento.itens || orcamento.items || []).map((item: any, idx: number) => (
                     <div key={idx} className="mb-2">
                         <p className="font-bold uppercase">{item.nome_produto_snapshot}</p>
+                        {item.metadata_snapshot?.batteryHealth && !['novo', 'cpo'].includes((item.metadata_snapshot?.condition || '').trim().toLowerCase()) && (
+                            <p className="text-[9px] font-semibold">Saúde da Bateria: {item.metadata_snapshot.batteryHealth}%</p>
+                        )}
                         <div className="flex justify-between text-[10px]">
                             <span>{item.quantidade}x {formatCurrency(item.preco_unitario_snapshot)}</span>
                             <span>{formatCurrency(item.quantidade * item.preco_unitario_snapshot)}</span>

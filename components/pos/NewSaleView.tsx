@@ -472,7 +472,7 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
                                                                             </span>
                                                                         </>
                                                                     )}
-                                                                    {p.batteryHealth !== undefined && p.batteryHealth > 0 && (p.brand || '').toLowerCase().includes('apple') && p.condition !== 'Novo' && p.condition !== 'CPO' && (
+                                                                    {p.batteryHealth !== undefined && p.batteryHealth !== null && p.batteryHealth > 0 && !['novo', 'cpo'].includes((p.condition || '').trim().toLowerCase()) && (
                                                                         <>
                                                                             {(p.condition || p.warranty || p.serialNumber || p.imei1 || p.imei2 || p.variations?.length) && <span className="opacity-30">|</span>}
                                                                             <span className={`font-bold ${p.batteryHealth < 80 ? 'text-red-500' : 'text-green-500'}`}>
@@ -482,7 +482,7 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
                                                                     )}
                                                                     {p.supplierId && (
                                                                         <>
-                                                                            {(p.condition || p.warranty || p.serialNumber || p.imei1 || p.imei2 || p.variations?.length || (p.batteryHealth !== undefined && p.batteryHealth > 0 && (p.brand || '').toLowerCase().includes('apple') && p.condition !== 'Novo' && p.condition !== 'CPO')) && <span className="opacity-30">|</span>}
+                                                                            {(p.condition || p.warranty || p.serialNumber || p.imei1 || p.imei2 || p.variations?.length || (p.batteryHealth !== undefined && p.batteryHealth !== null && p.batteryHealth > 0 && !['novo', 'cpo'].includes((p.condition || '').trim().toLowerCase()))) && <span className="opacity-30">|</span>}
                                                                             <span className="text-purple-600 font-bold uppercase tracking-tighter" title="Fornecedor">
                                                                                 {props.suppliers?.find(s => s.id === p.supplierId)?.name || 'Fornec. Desconhecido'}
                                                                             </span>
@@ -490,7 +490,7 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
                                                                     )}
                                                                     {p.storageLocation && (
                                                                         <>
-                                                                            {(p.condition || p.warranty || p.serialNumber || p.imei1 || p.imei2 || p.variations?.length || p.supplierId || (p.batteryHealth !== undefined && p.batteryHealth > 0 && (p.brand || '').toLowerCase().includes('apple') && p.condition !== 'Novo' && p.condition !== 'CPO')) && <span className="opacity-30">|</span>}
+                                                                            {(p.condition || p.warranty || p.serialNumber || p.imei1 || p.imei2 || p.variations?.length || p.supplierId || (p.batteryHealth !== undefined && p.batteryHealth !== null && p.batteryHealth > 0 && !['novo', 'cpo'].includes((p.condition || '').trim().toLowerCase()))) && <span className="opacity-30">|</span>}
                                                                             <span className="text-emerald-600 font-bold uppercase tracking-tighter" title="Local de Estoque">
                                                                                 {storageLocations.find(l => l.id === p.storageLocation || l.name === p.storageLocation)?.name || p.storageLocation}
                                                                             </span>
@@ -541,10 +541,25 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
                                                             {item.serialNumber && <span className="truncate">N/S: <span className="font-mono text-gray-700">{item.serialNumber}</span></span>}
                                                             {item.imei1 && <span className="truncate">IMEI: <span className="font-mono text-gray-700">{item.imei1}</span></span>}
                                                             {item.imei2 && <span className="truncate">IMEI2: <span className="font-mono text-gray-700">{item.imei2}</span></span>}
-                                                            <div className="flex items-center gap-2 truncate">
+                                                            <div className="flex items-center gap-2 flex-wrap">
                                                                 {item.condition && <span>{item.condition}</span>}
-                                                                {item.batteryHealth !== undefined && item.batteryHealth !== null && item.condition !== 'Novo' && item.condition !== 'CPO' && (
-                                                                    <span>| Bat: <span className={`${item.batteryHealth < 80 ? 'text-red-500 font-bold' : 'text-green-500 font-bold'}`}>{item.batteryHealth}%</span></span>
+                                                                {item.condition && !['novo', 'cpo'].includes(item.condition.trim().toLowerCase()) && (
+                                                                    <span className="inline-flex items-center gap-1 bg-gray-100 px-1.5 py-0.5 rounded-lg border border-gray-200">
+                                                                        <span>🔋 Bat:</span>
+                                                                        <input
+                                                                            type="number"
+                                                                            min="1"
+                                                                            max="100"
+                                                                            value={item.batteryHealth ?? ''}
+                                                                            onChange={e => {
+                                                                                const val = e.target.value === '' ? undefined : Math.min(100, Math.max(0, parseInt(e.target.value, 10)));
+                                                                                handleCartItemUpdate(item.id, 'batteryHealth', val);
+                                                                            }}
+                                                                            placeholder="100"
+                                                                            className={`w-11 text-center bg-white border border-gray-300 rounded px-1 py-0.5 text-[11px] font-black outline-none focus:ring-1 focus:ring-primary ${(item.batteryHealth ?? 100) < 80 ? 'text-red-500' : 'text-emerald-600'}`}
+                                                                        />
+                                                                        <span>%</span>
+                                                                    </span>
                                                                 )}
                                                                 {item.variations && item.variations.length > 0 && (
                                                                     <>
@@ -672,9 +687,25 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
                                                     {item.serialNumber && <p>N/S: <span className="font-mono text-gray-600">{item.serialNumber}</span></p>}
                                                     {item.imei1 && <p>IMEI: <span className="font-mono text-gray-600">{item.imei1}</span></p>}
                                                     {item.imei2 && <p>IMEI2: <span className="font-mono text-gray-600">{item.imei2}</span></p>}
-                                                    <p>
-                                                        {item.condition} {item.batteryHealth !== undefined && item.batteryHealth !== null && item.condition !== 'Novo' && item.condition !== 'CPO' && (
-                                                            <span className={`font-bold ${item.batteryHealth < 80 ? 'text-red-500' : 'text-green-500'}`}>| Bat: {item.batteryHealth}%</span>
+                                                    <div className="flex items-center flex-wrap gap-1.5">
+                                                        <span>{item.condition}</span>
+                                                        {item.condition && !['novo', 'cpo'].includes(item.condition.trim().toLowerCase()) && (
+                                                            <span className="inline-flex items-center gap-1 bg-gray-100 px-1.5 py-0.5 rounded-lg border border-gray-200">
+                                                                <span>🔋 Bat:</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    max="100"
+                                                                    value={item.batteryHealth ?? ''}
+                                                                    onChange={e => {
+                                                                        const val = e.target.value === '' ? undefined : Math.min(100, Math.max(0, parseInt(e.target.value, 10)));
+                                                                        handleCartItemUpdate(item.id, 'batteryHealth', val);
+                                                                    }}
+                                                                    placeholder="100"
+                                                                    className={`w-10 text-center bg-white border border-gray-300 rounded px-0.5 text-[10px] font-black outline-none ${(item.batteryHealth ?? 100) < 80 ? 'text-red-500' : 'text-emerald-600'}`}
+                                                                />
+                                                                <span>%</span>
+                                                            </span>
                                                         )}
                                                         {item.variations && item.variations.length > 0 && (
                                                             <span className="italic text-gray-800 font-bold uppercase tracking-tighter">
@@ -691,7 +722,7 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
                                                                 {" | "}{storageLocations.find(l => l.id === item.storageLocation || l.name === item.storageLocation)?.name || item.storageLocation}
                                                             </span>
                                                         )}
-                                                    </p>
+                                                    </div>
                                                 </div>
                                             </div>
                                             <button onClick={() => handleRemoveFromCart(item.id)} className="p-1 text-red-500 bg-red-50 rounded-xl flex-shrink-0"><XCircleIcon className="h-5 w-5" /></button>
@@ -1372,6 +1403,30 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
                                     <span className="block text-[9px] font-bold text-muted uppercase mb-0.5 tracking-wider">Garantia</span>
                                     <span className="text-[10px] font-black text-gray-700 uppercase tracking-tight">{productToConfirm.warranty || 'S/ GARANTIA'}</span>
                                 </div>
+                                {productToConfirm.condition && !['novo', 'cpo'].includes(productToConfirm.condition.trim().toLowerCase()) && (
+                                    <div className="p-2 bg-emerald-50/60 rounded-xl border border-emerald-200 col-span-2 flex items-center justify-between">
+                                        <div>
+                                            <span className="block text-[9px] font-black text-emerald-800 uppercase tracking-wider">🔋 Saúde da Bateria (%)</span>
+                                            <span className="text-[9px] font-medium text-emerald-600">Impresso na nota de venda</span>
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="100"
+                                                value={productToConfirm.batteryHealth ?? ''}
+                                                onChange={(e) => {
+                                                    const raw = e.target.value;
+                                                    const parsed = raw === '' ? undefined : Math.min(100, Math.max(0, parseInt(raw, 10)));
+                                                    actions.setProductToConfirm(prev => prev ? { ...prev, batteryHealth: parsed as any } : null);
+                                                }}
+                                                placeholder="100"
+                                                className="w-16 h-9 text-center bg-white border border-emerald-300 rounded-lg font-black text-sm text-gray-900 outline-none focus:ring-2 focus:ring-emerald-400"
+                                            />
+                                            <span className="font-black text-xs text-emerald-800">%</span>
+                                        </div>
+                                    </div>
+                                )}
                                 {(productToConfirm.serialNumber || productToConfirm.imei1) && (
                                     <div className="p-2 bg-gray-50 rounded-xl border border-gray-100 col-span-2">
                                         <span className="block text-[9px] font-bold text-muted uppercase mb-0.5 tracking-wider">Disponível</span>

@@ -426,8 +426,13 @@ export const useOrcamentoForm = ({
                 subtotal: itemGross - itemDiscount,
                 metadata_snapshot: {
                     imei1: item.imei1,
+                    imei2: item.imei2,
                     serialNumber: item.serialNumber,
-                    barcodes: item.barcodes
+                    barcodes: item.barcodes,
+                    condition: item.condition,
+                    batteryHealth: item.batteryHealth,
+                    warranty: item.warranty,
+                    observations: item.observations
                 }
             };
         });

@@ -285,10 +285,10 @@ const ProductModal: React.FC<ProductModalProps> = ({
 
         if (product) {
             const initialData: Partial<Product> = {
+                ...product,
                 stock: isTradeInMode ? 1 : (product.stock || 1),
                 batteryHealth: product.batteryHealth ?? 100,
                 condition: isTradeInMode ? 'Seminovo' : (product.condition || 'Novo'),
-                ...product,
                 photos: product.photos || []
             };
 
@@ -479,6 +479,12 @@ const ProductModal: React.FC<ProductModalProps> = ({
         if (name === 'imei1' || name === 'imei2') {
             const numericValue = value.replace(/\D/g, '').substring(0, 15);
             newFormData[name] = numericValue;
+        }
+
+        if (name === 'condition' && value && !['novo', 'cpo'].includes(value.trim().toLowerCase())) {
+            if (newFormData.batteryHealth === undefined || newFormData.batteryHealth === null) {
+                newFormData.batteryHealth = 100;
+            }
         }
 
         setFormData(newFormData);
@@ -699,8 +705,13 @@ const ProductModal: React.FC<ProductModalProps> = ({
         try {
             // Call onSave - wrap in a race to prevent infinite loading if parent hangs
             const savePromise = (async () => {
+                const isNotNewOrCpo = formData.condition && !['novo', 'cpo'].includes(formData.condition.trim().toLowerCase());
+                const resolvedBatteryHealth = formData.batteryHealth !== undefined && formData.batteryHealth !== null && String(formData.batteryHealth) !== ''
+                    ? Number(formData.batteryHealth)
+                    : (isNotNewOrCpo ? 100 : formData.batteryHealth);
                 const result = onSave({
                     ...formData,
+                    batteryHealth: resolvedBatteryHealth,
                     brand: finalBrand,
                     category: finalCategory,
                     model: finalModel,
@@ -1327,8 +1338,8 @@ const ProductModal: React.FC<ProductModalProps> = ({
                                         {conditionOptions.filter(c => !['Novo', 'Seminovo', 'CPO', 'Openbox', 'Reservado'].includes(c.name)).map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
                                     </select>
                                 </div>
-                                {productType === 'Apple' && formData.condition === 'Seminovo' && (
-                                    <div className="space-y-2"><label className={labelClasses}>Bateria (%)</label><input type="number" name="batteryHealth" min="0" max="100" value={formData.batteryHealth ?? 100} onChange={handleNumberChange} className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm font-black text-gray-700 h-[48px] focus:ring-4 focus:ring-primary/5 outline-none shadow-sm" /></div>
+                                {!['novo', 'cpo'].includes((formData.condition || '').trim().toLowerCase()) && (
+                                    <div className="space-y-2"><label className={labelClasses}>Bateria (%)</label><input type="number" name="batteryHealth" min="0" max="100" placeholder="100" value={formData.batteryHealth ?? ''} onChange={handleNumberChange} className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm font-black text-gray-700 h-[48px] focus:ring-4 focus:ring-primary/5 outline-none shadow-sm" /></div>
                                 )}
                                 <div className="space-y-2">
                                     <label className={labelClasses}>Tempo de Garantia*</label>

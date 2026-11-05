@@ -229,7 +229,14 @@ export const convertOrcamentoToSale = async (
             netTotal: orcItem.subtotal,
             // Detalhes estáticos salvos no momento do orçamento para não depender do banco atual:
             name: orcItem.nome_produto_snapshot,
+            productName: orcItem.nome_produto_snapshot,
             model: orcItem.sku_snapshot,
+            imei1: orcItem.metadata_snapshot?.imei1 || '',
+            imei2: orcItem.metadata_snapshot?.imei2 || '',
+            serialNumber: orcItem.metadata_snapshot?.serialNumber || '',
+            condition: orcItem.metadata_snapshot?.condition || '',
+            batteryHealth: orcItem.metadata_snapshot?.batteryHealth ?? null,
+            warranty: orcItem.metadata_snapshot?.warranty || '',
             isAccessory: orcItem.metadata_snapshot?.is_accessory || false,
             warrantyDays: orcItem.metadata_snapshot?.warranty_days || 0
         };

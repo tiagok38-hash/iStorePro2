@@ -32,7 +32,7 @@ interface PurchaseOrderModalProps {
 type CurrentItemType = Omit<PurchaseItem, 'id'> & { storage?: string, variations: ProductVariation[], barcode?: string };
 
 const emptyItem: CurrentItemType = {
-    productDetails: { brand: 'Apple', category: '', subCategory: '', model: '', color: '', condition: 'Novo', warranty: '1 ano', storageLocation: 'Loja Santa Cruz' },
+    productDetails: { brand: 'Apple', category: '', subCategory: '', model: '', color: '', condition: 'Novo', warranty: '1 ano', storageLocation: 'Loja Santa Cruz', batteryHealth: 100 },
     barcode: '',
     quantity: 1,
     unitCost: 0,
@@ -393,10 +393,13 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({ supplier
 
     const handleProductDetailChange = (field: keyof PurchaseItem['productDetails'], value: any) => {
         let finalValue = value;
-        if (field === 'batteryHealth' && value !== '') {
-            finalValue = parseInt(value, 10);
+        if (field === 'batteryHealth') {
+            finalValue = value === '' ? undefined : Math.min(100, Math.max(0, parseInt(value, 10)));
         }
         const updatedDetails = { ...currentItem.productDetails!, [field]: finalValue };
+        if (field === 'condition' && value && !['novo', 'cpo'].includes(String(value).trim().toLowerCase()) && updatedDetails.batteryHealth === undefined) {
+            updatedDetails.batteryHealth = 100;
+        }
         setCurrentItem({ ...currentItem, productDetails: updatedDetails });
     };
 
@@ -580,6 +583,10 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({ supplier
         if (!modelString) {
             showToast('Preencha os detalhes do produto (modelo, etc).', 'warning');
             return;
+        }
+
+        if (finalProductDetails.condition && !['novo', 'cpo'].includes(finalProductDetails.condition.trim().toLowerCase()) && finalProductDetails.batteryHealth === undefined) {
+            finalProductDetails.batteryHealth = 100;
         }
 
         const newItem: Partial<PurchaseItem> = {
@@ -1108,16 +1115,17 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({ supplier
                             </div>
                         </div>
                     </div>
-                    <div className={`grid grid-cols-1 ${(productType === 'Apple' && currentItem.productDetails?.condition === 'Seminovo') ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
+                    <div className={`grid grid-cols-1 ${(!['novo', 'cpo'].includes((currentItem.productDetails?.condition || '').trim().toLowerCase())) ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
                         <div><label className={labelClasses}>Tempo de Garantia*</label><select value={currentItem.productDetails?.warranty} onChange={e => handleProductDetailChange('warranty', e.target.value)} className={inputClasses}>{warrantyOptions.length === 0 ? <option>Carregando...</option> : <>{currentItem.productDetails?.warranty && !warrantyOptions.some(w => w.name.toLowerCase() === currentItem.productDetails?.warranty?.toLowerCase()) && <option value={currentItem.productDetails?.warranty}>{currentItem.productDetails?.warranty}</option>}{warrantyOptions.map(w => <option key={w.id} value={w.name}>{w.name}</option>)}</>}</select></div>
                         <div><label className={labelClasses}>Local do estoque</label><select value={currentItem.productDetails?.storageLocation} onChange={e => handleProductDetailChange('storageLocation', e.target.value)} className={inputClasses}>{locationOptions.length === 0 ? <option>Carregando...</option> : <>{currentItem.productDetails?.storageLocation && !locationOptions.some(l => l.name.toLowerCase() === currentItem.productDetails?.storageLocation?.toLowerCase()) && <option value={currentItem.productDetails?.storageLocation}>{currentItem.productDetails?.storageLocation}</option>}{locationOptions.map(l => <option key={l.id} value={l.name}>{l.name}</option>)}</>}</select></div>
                         <div><label className={labelClasses}>Condição</label><select value={currentItem.productDetails?.condition} onChange={e => handleProductDetailChange('condition', e.target.value as ProductCondition)} className={inputClasses}>{conditionOptions.length === 0 ? <option>Carregando...</option> : <>{currentItem.productDetails?.condition && !conditionOptions.some(c => c.name.toLowerCase() === currentItem.productDetails?.condition?.toLowerCase()) && <option value={currentItem.productDetails?.condition}>{currentItem.productDetails?.condition}</option>}{conditionOptions.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}</>}</select></div>
-                        {productType === 'Apple' && currentItem.productDetails?.condition === 'Seminovo' && (
+                        {!['novo', 'cpo'].includes((currentItem.productDetails?.condition || '').trim().toLowerCase()) && (
                             <div>
                                 <label className={labelClasses}>Saúde Bateria (%)</label>
                                 <input
                                     type="number"
-                                    value={currentItem.productDetails?.batteryHealth ?? 100}
+                                    placeholder="100"
+                                    value={currentItem.productDetails?.batteryHealth ?? ''}
                                     onChange={e => handleProductDetailChange('batteryHealth', e.target.value)}
                                     className={inputClasses}
                                     min="0" max="100"

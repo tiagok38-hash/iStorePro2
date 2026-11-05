@@ -145,6 +145,21 @@ const SaleDetailModal: React.FC<{ sale: Sale; productMap: Record<string, Product
                                                                             </span>
                                                                         </>
                                                                     )}
+                                                                    {(() => {
+                                                                        const cond = (product?.condition || (item as any).condition || '').trim().toLowerCase();
+                                                                        const bat = Number((item as any).batteryHealth || product?.batteryHealth || 0);
+                                                                        if (bat > 0 && cond !== 'novo' && cond !== 'cpo') {
+                                                                            return (
+                                                                                <>
+                                                                                    <span className="text-gray-300">|</span>
+                                                                                    <span>
+                                                                                        Saúde da Bateria: <span className={`font-semibold ${bat < 80 ? 'text-red-500' : 'text-emerald-600'}`}>{bat}%</span>
+                                                                                    </span>
+                                                                                </>
+                                                                            );
+                                                                        }
+                                                                        return null;
+                                                                    })()}
                                                                 </div>
                                                                 {(product?.description || item.description) && (
                                                                     <div className="text-[10px] text-gray-400 mt-1 italic line-clamp-1" title={product?.description || item.description}>

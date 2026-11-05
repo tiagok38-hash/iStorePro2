@@ -186,7 +186,8 @@ const adjustProductStock = async (
     customerName: string,
     paymentMethods: string,
     userName: string,
-    userId: string
+    userId: string,
+    batteryHealth?: number | null
 ) => {
     const { data: product } = await supabase.from('products').select('*').eq('id', productId).maybeSingle();
     if (!product) {
@@ -215,12 +216,17 @@ const adjustProductStock = async (
         details: `Cliente: ${customerName} | Pagamento: ${paymentMethods}`
     };
 
+    const updateData: any = { stock: newStock, stockHistory: [...(product.stockHistory || []), stockHistoryEntry] };
+    if (batteryHealth !== undefined && batteryHealth !== null && Number(batteryHealth) > 0) {
+        updateData.batteryHealth = Number(batteryHealth);
+    }
+
     // Retry com backoff exponencial (3x): garante consistência mesmo em falhas transitórias
     let lastError: any = null;
     for (let attempt = 1; attempt <= 3; attempt++) {
         const { error } = await supabase
             .from('products')
-            .update({ stock: newStock, stockHistory: [...(product.stockHistory || []), stockHistoryEntry] })
+            .update(updateData)
             .eq('id', productId);
 
         if (!error) { lastError = null; break; }
@@ -448,7 +454,8 @@ export const addSale = async (data: any, userId: string = 'system', userName: st
                 customerName,
                 paymentMethods,
                 userName,
-                userId
+                userId,
+                item.batteryHealth
             ));
 
         // Stock: crítico — falha após retries aborta a venda (evita inconsistência de dados)

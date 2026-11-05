@@ -94,8 +94,9 @@ export const enrichOldSales = async (dryRun: boolean = true, batchSize: number =
                     const missingImei = !item.imei1 && !item.serialNumber;
                     const missingName = !item.productName && !item.model;
                     const missingCost = item.costPrice === undefined || item.costPrice === null;
+                    const missingBatteryOrCondition = item.batteryHealth === undefined || item.batteryHealth === null || !item.condition;
                     
-                    if (missingImei || missingName || missingCost) {
+                    if (missingImei || missingName || missingCost || missingBatteryOrCondition) {
                         incompleteItems.push({ index: i, productId: item.productId });
                     }
                 }
@@ -106,7 +107,7 @@ export const enrichOldSales = async (dryRun: boolean = true, batchSize: number =
                 const productIds = [...new Set(incompleteItems.map(item => item.productId))];
                 const { data: products, error: productError } = await supabase
                     .from('products')
-                    .select('id, model, imei1, imei2, serialNumber, costPrice, additionalCostPrice, sku, brand, color, storage, condition')
+                    .select('id, model, imei1, imei2, serialNumber, costPrice, additionalCostPrice, sku, brand, color, storage, condition, batteryHealth, warranty, observations')
                     .in('id', productIds);
 
                 if (productError) {
@@ -160,6 +161,22 @@ export const enrichOldSales = async (dryRun: boolean = true, batchSize: number =
                     if ((enriched.additionalCostPrice === undefined || enriched.additionalCostPrice === null) && product.additionalCostPrice) {
                         enriched.additionalCostPrice = product.additionalCostPrice;
                         fieldsFixed.push('additionalCostPrice');
+                    }
+                    if (!enriched.condition && product.condition) {
+                        enriched.condition = product.condition;
+                        fieldsFixed.push('condition');
+                    }
+                    if ((enriched.batteryHealth === undefined || enriched.batteryHealth === null) && product.batteryHealth !== undefined && product.batteryHealth !== null) {
+                        enriched.batteryHealth = product.batteryHealth;
+                        fieldsFixed.push('batteryHealth');
+                    }
+                    if (!enriched.warranty && product.warranty) {
+                        enriched.warranty = product.warranty;
+                        fieldsFixed.push('warranty');
+                    }
+                    if (!enriched.sku && product.sku) {
+                        enriched.sku = product.sku;
+                        fieldsFixed.push('sku');
                     }
 
                     if (fieldsFixed.length > 0) {

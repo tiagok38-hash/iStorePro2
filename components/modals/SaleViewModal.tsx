@@ -177,8 +177,13 @@ const SaleViewModal: React.FC<Props> = ({ saleId, saleDisplayId, onClose }) => {
                                                                 </p>
                                                             )}
                                                             {item.condition && (
-                                                                <span className="inline-block text-[9px] font-black bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full mt-0.5">
+                                                                <span className="inline-block text-[9px] font-black bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full mt-0.5 mr-1">
                                                                     {item.condition}
+                                                                </span>
+                                                            )}
+                                                            {item.batteryHealth !== undefined && item.batteryHealth !== null && Number(item.batteryHealth) > 0 && !['novo', 'cpo'].includes((item.condition || '').trim().toLowerCase()) && (
+                                                                <span className="inline-block text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded-full mt-0.5">
+                                                                    🔋 Bateria: {item.batteryHealth}%
                                                                 </span>
                                                             )}
                                                         </td>
