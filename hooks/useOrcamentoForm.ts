@@ -347,6 +347,7 @@ export const useOrcamentoForm = ({
         const salesperson = users.find(u => u.id === selectedSalespersonId);
         const fullProductPayload = {
             ...newProductData,
+            origin: 'Troca',
             stock: 0, // Trade-in products start with 0 stock, only added when sale is finalized
             selectedCustomerId,
             createdBy: selectedSalespersonId,

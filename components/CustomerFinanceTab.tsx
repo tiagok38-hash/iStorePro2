@@ -71,6 +71,14 @@ const CustomerFinanceTab: React.FC<CustomerFinanceTabProps> = ({ customer, onUpd
             }));
 
             setOpenInstallments(mapped);
+
+            // Auto-heal: se credit_used estiver divergente da soma real das parcelas em aberto, sincroniza
+            const realRemaining = mapped.reduce((sum, inst) => sum + Math.max(0, inst.amount - inst.amountPaid), 0);
+            if (Math.abs(Number(customer.credit_used || 0) - realRemaining) > 0.01) {
+                setCreditUsed(realRemaining);
+                onUpdate({ credit_used: realRemaining });
+                syncCustomerCreditLimit(customer.id).then();
+            }
         } catch (err) {
             console.error('[CustomerFinanceTab] Erro ao buscar parcelas:', err);
         } finally {

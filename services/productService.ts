@@ -12,9 +12,15 @@ export { formatCurrency, formatPhone } from '../utils/formatters.ts';
 
 // --- PRODUCTS ---
 
-export const mapProduct = (p: any): Product => ({
-    ...p,
-    supplierId: p.supplier_id ?? p.supplierId,
+export const mapProduct = (p: any): Product => {
+    const rawHistory = p.stock_history || p.stockHistory || [];
+    const hasTradeInHistory = Array.isArray(rawHistory) && rawHistory.some((h: any) => h && (h.reason === 'Entrou em uma troca' || h.reason === 'Recompra (Troca)'));
+    const origin = (p.origin === 'Troca' || hasTradeInHistory) ? 'Troca' : (p.origin || 'Compra');
+
+    return {
+        ...p,
+        origin,
+        supplierId: p.supplier_id ?? p.supplierId,
     storageLocation: p.storage_location ?? p.storageLocation,
     // Usa ?? (nullish coalescing) para suportar tanto snake_case (API externa) quanto
     // camelCase (colunas nativas do banco). Preserva corretamente custo = R$ 0,00.
@@ -31,7 +37,8 @@ export const mapProduct = (p: any): Product => ({
     minimumStock: p.minimum_stock ?? p.minimumStock,
     createdBy: p.created_by || p.createdBy,
     createdByName: p.created_by_name || p.createdByName,
-});
+    };
+};
 
 export const getProducts = async (filters: { model?: string, categoryId?: string, brandId?: string, onlyInStock?: boolean, select?: string } = {}): Promise<Product[]> => {
     const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
@@ -435,7 +442,7 @@ export const addProduct = async (data: any, userId: string = 'system', userName:
             color: data.color || existingProduct.color,
             storageLocation: data.storageLocation,
             warranty: data.warranty || existingProduct.warranty,
-            origin: data.origin || 'Recompra',
+            origin: data.origin === 'Troca' ? 'Troca' : (data.origin || existingProduct.origin || 'Recompra'),
             supplier_id: data.supplierId || existingProduct.supplier_id,
             observations: data.observations ?? existingProduct.observations ?? null,
             photos: data.photos || existingProduct.photos || [],

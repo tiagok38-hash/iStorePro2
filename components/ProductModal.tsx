@@ -403,7 +403,7 @@ const ProductModal: React.FC<ProductModalProps> = ({
 
         } else {
             const defaults = {
-                stock: 1, batteryHealth: 100, condition: isTradeInMode ? 'Seminovo' : 'Novo', warranty: isTradeInMode ? '' : '1 Ano', storageLocation: isTradeInMode ? '' : 'Loja Santa Cruz', variations: [], barcodes: [], createdBy: user?.id || 'Admin User', origin: 'Compra'
+                stock: 1, batteryHealth: 100, condition: isTradeInMode ? 'Seminovo' : 'Novo', warranty: isTradeInMode ? '' : '1 Ano', storageLocation: isTradeInMode ? '' : 'Loja Santa Cruz', variations: [], barcodes: [], createdBy: user?.id || 'Admin User', origin: isTradeInMode ? 'Troca' : 'Compra'
             };
             setFormData(defaults);
             setProductType('Apple'); // Default for new - Always Apple for trade-in mode
@@ -711,6 +711,7 @@ const ProductModal: React.FC<ProductModalProps> = ({
                     : (isNotNewOrCpo ? 100 : formData.batteryHealth);
                 const result = onSave({
                     ...formData,
+                    origin: isTradeInMode ? 'Troca' : (formData.origin || 'Compra'),
                     batteryHealth: resolvedBatteryHealth,
                     brand: finalBrand,
                     category: finalCategory,

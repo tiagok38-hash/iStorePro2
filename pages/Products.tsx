@@ -15,6 +15,7 @@ import {
 } from '../services/mockApi.ts';
 import { useToast } from '../contexts/ToastContext.tsx';
 import { useUser } from '../contexts/UserContext.tsx';
+import { supabase } from '../supabaseClient.ts';
 import CustomDatePicker from '../components/CustomDatePicker.tsx';
 import ConfirmationModal from '../components/ConfirmationModal.tsx';
 import UpdateStockModal from '../components/UpdateStockModal.tsx';
@@ -194,7 +195,7 @@ const Products: React.FC = () => {
         }
 
         if (type === 'troca') {
-            setFilters(prev => ({ ...prev, type: 'Produtos de troca' }));
+            setFilters(prev => ({ ...prev, type: 'Produtos de troca', stock: 'Todos' }));
         }
 
         if (filterStatus === 'baixo_estoque' || params.get('filter') === 'low_stock') {
@@ -453,6 +454,37 @@ const Products: React.FC = () => {
         return new Set(sales.filter(s => s.status !== 'Cancelada').flatMap(s => s.items).map(i => String(i.productId)));
     }, [sales]);
 
+    const tradeInProductIds = useMemo(() => {
+        const ids = new Set<string>();
+        sales.filter(s => s.status !== 'Cancelada').forEach(s => {
+            (s.payments || []).forEach(p => {
+                if ((p.method === 'Aparelho na Troca' || p.tradeInDetails) && p.tradeInDetails?.productId) {
+                    ids.add(String(p.tradeInDetails.productId));
+                }
+            });
+        });
+        return ids;
+    }, [sales]);
+
+    const isTradeInProduct = useCallback((p: Product) => {
+        return p.origin === 'Troca' || 
+               p.origin === 'Comprado de Cliente' || 
+               tradeInProductIds.has(String(p.id)) ||
+               (Array.isArray(p.stockHistory) && p.stockHistory.some((h: any) => h && (h.reason === 'Entrou em uma troca' || h.reason === 'Recompra (Troca)')));
+    }, [tradeInProductIds]);
+
+    // Auto-heal: Ensure products entered via trade-in have origin = 'Troca' in DB if not set
+    useEffect(() => {
+        if (products.length === 0 || tradeInProductIds.size === 0) return;
+        const toFix = products.filter(p => tradeInProductIds.has(String(p.id)) && p.origin !== 'Troca');
+        if (toFix.length > 0) {
+            toFix.forEach(p => {
+                p.origin = 'Troca';
+                supabase.from('products').update({ origin: 'Troca' }).eq('id', p.id).then();
+            });
+        }
+    }, [products, tradeInProductIds]);
+
     // Client-side filter (used when NO search term is active)
     const filteredProductsLocal = useMemo(() => {
         if (useServerSearch) return []; // Skip heavy computation when server handles it
@@ -468,7 +500,7 @@ const Products: React.FC = () => {
             } else if (filters.type === 'Produtos Variados') {
                 typeMatch = (p.brand || '').toLowerCase() !== 'apple';
             } else if (filters.type === 'Produtos de troca') {
-                typeMatch = p.origin === 'Troca' || p.origin === 'Comprado de Cliente';
+                typeMatch = isTradeInProduct(p);
             } else if (filters.type === 'Estoque baixo') {
                 typeMatch = true;
             } else if (filters.type === 'Com Comissão') {
@@ -1130,7 +1162,7 @@ const Products: React.FC = () => {
                                             <td className="px-2 py-2 font-medium text-primary whitespace-normal max-w-[350px]">
                                                 <div className="flex items-center gap-2">
                                                     <span className="font-semibold text-sm truncate" title={product.model}>{product.model}</span>
-                                                    {product.origin === 'Troca' && (
+                                                    {isTradeInProduct(product) && (
                                                         <span className="flex-shrink-0 px-1 py-0 text-[8px] font-bold rounded-lg bg-rose-50 text-rose-400 border border-rose-100 uppercase tracking-tighter">
                                                             Troca
                                                         </span>
@@ -1195,7 +1227,7 @@ const Products: React.FC = () => {
                                                 {product.storageLocation || '-'}
                                             </td>
                                             <td className="px-1 py-2">
-                                                {(product.origin === 'Troca' || (supplier && supplier.linkedCustomerId)) ? (
+                                                {(isTradeInProduct(product) || (supplier && supplier.linkedCustomerId)) ? (
                                                     <span className="px-1.5 py-0.5 text-[9px] font-medium rounded-xl bg-purple-100 text-purple-700 border border-purple-200">
                                                         Cliente
                                                     </span>

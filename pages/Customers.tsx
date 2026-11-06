@@ -13,6 +13,7 @@ import {
 } from '../services/mockApi.ts';
 import { useToast } from '../contexts/ToastContext.tsx';
 import { useUser } from '../contexts/UserContext.tsx';
+import { supabase } from '../supabaseClient.ts';
 import ConfirmationModal from '../components/ConfirmationModal.tsx';
 import CustomerModal from '../components/CustomerModal.tsx';
 import SupplierHistoryModal from '../components/SupplierHistoryModal.tsx';
@@ -377,6 +378,7 @@ const CustomersAndSuppliers: React.FC = () => {
     const [isRankingDropdownOpen, setIsRankingDropdownOpen] = useState(false);
     const rankingDropdownRef = useRef<HTMLDivElement>(null);
     const [allSales, setAllSales] = useState<Sale[]>([]);
+    const [openDebts, setOpenDebts] = useState<Map<string, number>>(new Map());
     const [saleToView, setSaleToView] = useState<Sale | null>(null);
 
     // Supplier states
@@ -416,9 +418,40 @@ const CustomersAndSuppliers: React.FC = () => {
     const fetchData = useCallback(async (silent = false, retryCount = 0) => {
         if (!silent) setLoading(true);
         try {
-            const [customersData, productsData, suppliersData, purchasesData, usersData] = await Promise.all([
-                getCustomers(false), getProducts(), getSuppliers(), getPurchaseOrders(), getUsers()
+            const [customersData, productsData, suppliersData, purchasesData, usersData, installmentsResult] = await Promise.all([
+                getCustomers(false),
+                getProducts(),
+                getSuppliers(),
+                getPurchaseOrders(),
+                getUsers(),
+                supabase
+                    .from('credit_installments')
+                    .select('customer_id, amount, amount_paid')
+                    .in('status', ['pending', 'partial', 'overdue'])
             ]);
+
+            const openDebtsMap = new Map<string, number>();
+            if (installmentsResult && installmentsResult.data) {
+                installmentsResult.data.forEach((inst: any) => {
+                    if (!inst.customer_id) return;
+                    const remaining = Math.max(0, Number(inst.amount || 0) - Number(inst.amount_paid || 0));
+                    if (remaining > 0) {
+                        openDebtsMap.set(inst.customer_id, (openDebtsMap.get(inst.customer_id) || 0) + remaining);
+                    }
+                });
+            }
+            setOpenDebts(openDebtsMap);
+
+            // Auto-heal out-of-sync credit_used in DB and in-memory
+            customersData.forEach((c: Customer) => {
+                const realDebt = openDebtsMap.get(c.id) || 0;
+                const currentUsed = Number(c.credit_used || 0);
+                if (Math.abs(currentUsed - realDebt) > 0.01) {
+                    c.credit_used = realDebt;
+                    supabase.from('customers').update({ credit_used: realDebt }).eq('id', c.id).then();
+                }
+            });
+
             setCustomers(customersData);
             setSuppliers(suppliersData);
             setProductMap(productsData.reduce((acc, p) => ({ ...acc, [p.id]: p }), {}));
@@ -625,7 +658,6 @@ const CustomersAndSuppliers: React.FC = () => {
 
     const customerStats = useMemo(() => {
         const totals = new Map<string, number>();
-        // Usa credit_used do cadastro (sincronizado após cada baixa de parcela)
         const debts = new Map<string, number>();
 
         allSales.forEach(sale => {
@@ -635,16 +667,16 @@ const CustomersAndSuppliers: React.FC = () => {
             }
         });
 
-        // Popula debts a partir do credit_used do cadastro do cliente
+        // Popula debts a partir das parcelas abertas reais (ou credit_used sincronizado)
         customers.forEach(c => {
-            const used = Number(c.credit_used || 0);
+            const used = openDebts.has(c.id) ? (openDebts.get(c.id) || 0) : Number(c.credit_used || 0);
             if (used > 0) {
                 debts.set(c.id, used);
             }
         });
 
         return { totals, debts };
-    }, [allSales, customers]);
+    }, [allSales, customers, openDebts]);
 
     // --- Customer Logic ---
     const filteredCustomers = useMemo(() => {

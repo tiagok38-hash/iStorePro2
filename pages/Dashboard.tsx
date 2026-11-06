@@ -1504,7 +1504,7 @@ const RecentAddedProductsCard: React.FC<{ products: Product[]; suppliers: Suppli
     );
 });
 
-const RecentTradeInProductsCard: React.FC<{ products: Product[]; className?: string; isPrivacyMode?: boolean }> = React.memo(({ products, className, isPrivacyMode }) => {
+const RecentTradeInProductsCard: React.FC<{ products: any[]; className?: string; isPrivacyMode?: boolean }> = React.memo(({ products, className, isPrivacyMode }) => {
     return (
         <div className={`p-6 card-premium flex flex-col h-full group hover:shadow-[0_12px_40px_rgba(0,0,0,0.12)] hover:-translate-y-0.5 transition-all duration-300 ${className || ''}`}>
             <div className="flex items-center gap-4 mb-5">
@@ -1531,13 +1531,13 @@ const RecentTradeInProductsCard: React.FC<{ products: Product[]; className?: str
                                 </p>
                                 {product.variations && product.variations.length > 0 && (
                                     <p className="text-[10px] text-gray-500 font-medium truncate mt-0.5">
-                                        {product.variations.map(v => v.valueName ? `${v.gradeName}: ${v.valueName}` : v.gradeName).join(', ')}
+                                        {product.variations.map((v: any) => v.valueName ? `${v.gradeName}: ${v.valueName}` : v.gradeName).join(', ')}
                                     </p>
                                 )}
                                 <div className="flex items-center gap-2 mt-1">
                                     <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/60">TROCA</span>
                                     <span className="text-[10px] text-gray-400 font-bold">
-                                        {new Date(product.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} • {new Date(product.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                                        {new Date(product.tradeInDate || product.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} • {new Date(product.tradeInDate || product.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                                     </span>
                                 </div>
                             </div>
@@ -2017,7 +2017,13 @@ const Dashboard: React.FC = () => {
         const stockValue = products.reduce((acc, p) => acc + p.price * p.stock, 0);
         const markup = stockCost > 0 ? ((stockValue - stockCost) / stockCost) * 100 : 0;
         const customerCount = customers.length;
-        const tradeInCount = products.filter(p => p.origin === 'Troca' && p.stock > 0).reduce((acc, p) => acc + p.stock, 0);
+        const tradeInProductIds = new Set(
+            sales.filter(s => s.status !== 'Cancelada')
+                .flatMap(s => (s.payments || []))
+                .filter(p => (p.method === 'Aparelho na Troca' || p.tradeInDetails) && p.tradeInDetails?.productId)
+                .map(p => String(p.tradeInDetails.productId))
+        );
+        const tradeInCount = products.filter(p => (p.origin === 'Troca' || p.origin === 'Comprado de Cliente' || tradeInProductIds.has(String(p.id))) && p.stock > 0).reduce((acc, p) => acc + p.stock, 0);
 
         const now = new Date();
         let billingChartData: { name: string; faturamento: number; lucro: number }[] = [];
@@ -2148,7 +2154,36 @@ const Dashboard: React.FC = () => {
 
         const sortedProducts = [...products].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         const recentAddedProducts = sortedProducts.slice(0, 5);
-        const recentTradeInProducts = sortedProducts.filter(p => p.origin === 'Troca').slice(0, 5);
+
+        // Trade-ins from finalized sales:
+        const tradeInsFromSales = sortedSales.flatMap(sale => {
+            const tradePayments = (sale.payments || []).filter((p: any) => p.method === 'Aparelho na Troca' || p.tradeInDetails);
+            return tradePayments.map((p: any) => {
+                const prod = p.tradeInDetails?.productId ? products.find(prodItem => prodItem.id === p.tradeInDetails.productId) : null;
+                return {
+                    id: p.tradeInDetails?.productId || p.id || `${sale.id}-trade`,
+                    model: p.tradeInDetails?.model || prod?.model || 'Aparelho de Troca',
+                    variations: prod?.variations,
+                    costPrice: p.value != null ? Number(p.value) : (prod?.costPrice || 0),
+                    createdAt: sale.date,
+                    tradeInDate: sale.date,
+                    origin: 'Troca',
+                    stock: prod?.stock ?? 0,
+                };
+            });
+        });
+
+        const saleTradeInProductIds = new Set(tradeInsFromSales.map(t => String(t.id)));
+        const directTradeInProducts = products
+            .filter(p => (p.origin === 'Troca' || p.origin === 'Comprado de Cliente') && !saleTradeInProductIds.has(String(p.id)))
+            .map(p => ({
+                ...p,
+                tradeInDate: p.createdAt
+            }));
+
+        const recentTradeInProducts = [...tradeInsFromSales, ...directTradeInProducts]
+            .sort((a, b) => new Date((b as any).tradeInDate || b.createdAt).getTime() - new Date((a as any).tradeInDate || a.createdAt).getTime())
+            .slice(0, 10);
 
         return { recentSales, recentSoldItems, recentAddedProducts, recentTradeInProducts };
     }, [sales, products]);

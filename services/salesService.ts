@@ -552,6 +552,7 @@ export const addSale = async (data: any, userId: string = 'system', userName: st
 
                     const { error: updateError } = await supabase.from('products').update({
                         stock: 1,
+                        origin: 'Troca',
                         stockHistory: [...stockHistory, newStockEntry],
                         observations: `Troca pela venda #${newSale.id}`
                     }).eq('id', productId);
@@ -1561,6 +1562,7 @@ export const updateSale = async (data: any, userId: string = 'system', userName:
 
                     await supabase.from('products').update({
                         stock: 1,
+                        origin: 'Troca',
                         stockHistory: [...stockHistory, newStockEntry],
                         observations: `Troca pela venda #${data.id}`
                     }).eq('id', productId);
