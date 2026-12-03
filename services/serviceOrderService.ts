@@ -2,7 +2,7 @@
 import { supabase } from '../supabaseClient.ts';
 import { Service, ServiceOrder, AuditActionType, AuditEntityType, ReceiptTermParameter } from '../types.ts';
 import { getNowISO } from '../utils/dateUtils.ts';
-import { fetchWithCache, fetchWithRetry, clearCache } from './cacheUtils.ts';
+import { fetchWithCache, fetchWithRetry, clearCache, getMyCompanyId } from './cacheUtils.ts';
 import { addAuditLog } from './auditService.ts';
 import { cleanUUIDs } from '../utils/formatters.ts';
 
@@ -166,7 +166,7 @@ export const getServiceOrdersByCustomer = async (customerId: string): Promise<Se
 
 export const getServiceOrders = async (startDate?: string, options?: { select?: string }): Promise<ServiceOrder[]> => {
     // Busca o company_id para isolar o cache por tenant
-    const { data: companyId } = await supabase.rpc('get_my_company_id');
+    const companyId = await getMyCompanyId();
 
     // Janela padrão: últimos 365 dias (sempre inclui OS abertas independente da data)
     const DEFAULT_WINDOW_DAYS = 365;

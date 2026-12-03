@@ -389,7 +389,9 @@ const Vendas: React.FC = () => {
     }, [user?.id, permissions, startDate, endDate, showToast]);
 
     useEffect(() => {
-        fetchData();
+        if (permissions?.canAccessVendas) {
+            fetchData();
+        }
 
         const handleCompanyUpdate = () => {
             if (document.visibilityState !== 'visible') return;
@@ -407,7 +409,7 @@ const Vendas: React.FC = () => {
             window.removeEventListener('company-data-updated', handleCompanyUpdate);
             window.removeEventListener('app-reloadData', handleSmartReload);
         };
-    }, [fetchData]);
+    }, [fetchData, permissions?.canAccessVendas]);
 
     // ── Supabase Realtime: sincronização multi-dispositivo ──────────────────────
     // Escuta INSERT/UPDATE na tabela `sales` de QUALQUER dispositivo/usuário.
@@ -415,6 +417,7 @@ const Vendas: React.FC = () => {
     // esse hook resolve o problema de vendas sumindo em ambientes multi-caixa.
     useEffect(() => {
         let realtimeDebounce: ReturnType<typeof setTimeout> | null = null;
+        let pendingRealtimeReload = false;
 
         const channel = supabase
             .channel('vendas-realtime-sync')
@@ -422,14 +425,16 @@ const Vendas: React.FC = () => {
                 'postgres_changes' as any,
                 { event: '*', schema: 'public', table: 'sales' },
                 (_payload: any) => {
-                    // Debounce de 800ms para agrupar múltiplos eventos simultâneos
+                    // Debounce de 1000ms para agrupar múltiplos eventos simultâneos
                     if (realtimeDebounce) clearTimeout(realtimeDebounce);
                     realtimeDebounce = setTimeout(() => {
-                        // Invalida o cache de vendas para forçar re-fetch limpo
+                        // Invalida o cache de vendas; se visível, app-reloadData já aciona fetchData(true).
+                        // Se oculta, marca para recarregar ao voltar para a aba.
+                        if (document.visibilityState !== 'visible') {
+                            pendingRealtimeReload = true;
+                        }
                         clearCache(['sales']);
-                        // Silent refresh — sem spinner, sem interrupção ao usuário
-                        fetchData(true);
-                    }, 800);
+                    }, 1000);
                 }
             )
             .subscribe((status: string) => {
@@ -438,18 +443,20 @@ const Vendas: React.FC = () => {
                 }
             });
 
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible' && pendingRealtimeReload) {
+                pendingRealtimeReload = false;
+                fetchData(true);
+            }
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+
         return () => {
             if (realtimeDebounce) clearTimeout(realtimeDebounce);
+            document.removeEventListener('visibilitychange', handleVisibility);
             supabase.removeChannel(channel);
         };
     }, [fetchData]);
-
-    // Re-fetch data whenever startDate or endDate changes
-    useEffect(() => {
-        if (permissions?.canAccessVendas) {
-            fetchData();
-        }
-    }, [startDate, endDate, permissions]);
 
     const handlePeriodChange = useCallback((period: string) => {
         setActivePeriod(period);

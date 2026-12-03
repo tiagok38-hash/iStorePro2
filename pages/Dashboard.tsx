@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ComposedChart, BarChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { getProducts, getCustomers, getSales, formatCurrency, getPaymentMethods, getUsers, getServiceOrders, getServices, getSuppliers, getCreditInstallments } from '../services/mockApi.ts';
@@ -9,7 +9,6 @@ import { useUser } from '../contexts/UserContext.tsx';
 import { SuspenseFallback } from '../components/GlobalLoading.tsx';
 import SaleDetailModal from '../components/SaleDetailModal.tsx';
 import { calculateOSProfit } from '../utils/formatters.ts';
-import { clearCache, getAllCacheKeys } from '../services/cacheUtils.ts';
 import { formatDateBR, formatTimeBR } from '../utils/dateUtils.ts';
 
 // --- Permission Guard ---
@@ -1900,7 +1899,12 @@ const Dashboard: React.FC = () => {
 
 
 
+    const isFetchingRef = useRef(false);
+    const pendingReloadRef = useRef(false);
+
     const fetchData = useCallback(async (silent = false, retryCount = 0) => {
+        if (isFetchingRef.current && retryCount === 0) return;
+        isFetchingRef.current = true;
         if (!silent) setLoading(true);
         if (!silent) setSalesLoading(true);
         if (!silent) setOrdersLoading(true);
@@ -1975,38 +1979,44 @@ const Dashboard: React.FC = () => {
             }
             if (!silent) setError(error.message || 'Falha ao carregar dados do dashboard.');
         } finally {
+            isFetchingRef.current = false;
             if (!silent) setLoading(false);
         }
     }, [user?.id]);
 
     useEffect(() => {
         if (canViewDashboard) {
-            // Invalida cache de OS para garantir que a query com filtro corrigido seja executada
-            const osKeys = getAllCacheKeys().filter(k => k.startsWith('service_orders_'));
-            if (osKeys.length > 0) clearCache(osKeys);
             fetchData();
         }
 
-        // Smart Reload Listener
-        const handleSmartReload = () => {
-            fetchData(true);
+        // Smart Reload Listener (cacheUtils já retransmite CLEAR_CACHE de outras abas via BroadcastChannel)
+        let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleSilentReload = () => {
+            if (!canViewDashboard) return;
+            if (document.visibilityState !== 'visible') {
+                pendingReloadRef.current = true;
+                return;
+            }
+            if (reloadTimer) clearTimeout(reloadTimer);
+            reloadTimer = setTimeout(() => {
+                fetchData(true);
+            }, 300);
         };
-        window.addEventListener('app-reloadData', handleSmartReload);
 
-        const channel = new BroadcastChannel('app_cache_sync');
-        channel.onmessage = (event) => {
-            if (document.visibilityState !== 'visible') return;
-            if (event.data && event.data.type === 'CLEAR_CACHE') {
-                const keys = event.data.keys || event.data.prefixes;
-                if (keys && Array.isArray(keys) && keys.some((k: string) => ['sales', 'products', 'customers', 'credit_installments'].some(type => k.includes(type)))) {
-                    fetchData(true);
-                }
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible' && pendingReloadRef.current) {
+                pendingReloadRef.current = false;
+                scheduleSilentReload();
             }
         };
 
+        window.addEventListener('app-reloadData', scheduleSilentReload);
+        document.addEventListener('visibilitychange', handleVisibility);
+
         return () => {
-            window.removeEventListener('app-reloadData', handleSmartReload);
-            channel.close();
+            if (reloadTimer) clearTimeout(reloadTimer);
+            window.removeEventListener('app-reloadData', scheduleSilentReload);
+            document.removeEventListener('visibilitychange', handleVisibility);
         };
 
     }, [fetchData, canViewDashboard]);

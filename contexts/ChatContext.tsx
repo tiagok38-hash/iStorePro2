@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../supabaseClient.ts';
+import { useUser } from './UserContext.tsx';
 
 export interface ChatMessage {
     id: string;
@@ -36,9 +37,15 @@ const ChatContext = createContext<ChatContextData | undefined>(undefined);
 const PAGE_SIZE = 30;
 
 export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+    const { user, isAuthenticated } = useUser();
+    const isChatEnabled = Boolean(isAuthenticated && user?.id);
+
     const [isChatOpen, setIsChatOpen] = useState(false);
+    const isChatOpenRef = useRef(isChatOpen);
+    useEffect(() => { isChatOpenRef.current = isChatOpen; }, [isChatOpen]);
+
     const [messages, setMessages] = useState<ChatMessage[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     const [unreadCount, setUnreadCount] = useState(0);
@@ -76,9 +83,9 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
     }, []);
 
-    // Recalcula unreadCount sempre que chegam novas mensagens
+    // Recalcula unreadCount sempre que chegam novas mensagens (usa ref para não recriar canal Realtime ao abrir/fechar chat)
     const recalcUnread = useCallback((msgs: ChatMessage[]) => {
-        if (isChatOpen) {
+        if (isChatOpenRef.current) {
             setUnreadCount(0);
             return;
         }
@@ -102,7 +109,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             return new Date(m.created_at).getTime() > new Date(lastOpened).getTime();
         }).length;
         setUnreadCount(count);
-    }, [isChatOpen]);
+    }, []);
 
     const setCurrentUserId = useCallback((id: string | null) => {
         if (currentUserIdRef.current === id) return; // Evita loop em App.tsx
@@ -172,9 +179,18 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
     }, []);
 
-    // Carregamento inicial
+    // Carregamento inicial (apenas quando usuário está autenticado — evita queries em rotas públicas/login)
     useEffect(() => {
+        if (!isChatEnabled) {
+            setMessages([]);
+            setUnreadCount(0);
+            setLoading(false);
+            oldestCreatedAtRef.current = null;
+            return;
+        }
+
         let mounted = true;
+        setLoading(true);
         fetchMessages().then(initialMessages => {
             if (!mounted) return;
             setMessages(initialMessages);
@@ -185,7 +201,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             recalcUnread(initialMessages);
         });
         return () => { mounted = false; };
-    }, [fetchMessages]);
+    }, [isChatEnabled, fetchMessages, recalcUnread]);
 
     // Recalcula quando o chat abre/fecha ou quando chegarem novas mensagens
     useEffect(() => {
@@ -201,8 +217,10 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
     }, [isChatOpen, recalcUnread, messages, saveLastOpened]);
 
-    // Setup de Broadcast (Typing Indicator)
+    // Setup de Broadcast (Typing Indicator) — apenas quando autenticado
     useEffect(() => {
+        if (!isChatEnabled) return;
+
         const channel = supabase.channel('chat_broadcast', {
             config: { broadcast: { self: false } }
         });
@@ -237,7 +255,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             Object.values(typingTimeouts.current).forEach(clearTimeout);
             broadcastChannelRef.current = null;
         };
-    }, []);
+    }, [isChatEnabled]);
 
     const sendTypingEvent = useCallback((userName: string) => {
         if (!broadcastChannelRef.current || !currentUserIdRef.current) return;
@@ -248,10 +266,12 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         });
     }, []);
 
-    // Subscription Realtime — ÚNICO listener global para toda a app
+    // Subscription Realtime — ÚNICO listener global para toda a app (apenas quando autenticado)
     // NOTA: filtro 'conversation_id=is.null' NÃO é suportado pelo Supabase Realtime
     // Por isso escutamos todos os eventos da tabela e filtramos no cliente
     useEffect(() => {
+        if (!isChatEnabled) return;
+
         if (subscriptionRef.current) {
             subscriptionRef.current.unsubscribe();
         }
@@ -290,7 +310,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             channel.unsubscribe();
             subscriptionRef.current = null;
         };
-    }, [recalcUnread]);
+    }, [isChatEnabled, recalcUnread]);
 
     const refetchMessages = useCallback(async () => {
         const fresh = await fetchMessages();

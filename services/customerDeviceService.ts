@@ -2,8 +2,7 @@
 import { supabase } from '../supabaseClient.ts';
 import { CustomerDevice, ElectronicType } from '../types.ts';
 import { getNowISO } from '../utils/dateUtils.ts';
-import { fetchWithCache, clearCache } from './cacheUtils.ts';
-import { fetchWithRetry } from './cacheUtils.ts';
+import { fetchWithCache, clearCache, fetchWithRetry, getMyCompanyId } from './cacheUtils.ts';
 
 // --- CUSTOMER DEVICES (Eletrônicos de Clientes) ---
 
@@ -53,7 +52,7 @@ export const getDevicesByCustomer = async (customerId: string): Promise<Customer
 };
 
 export const addCustomerDevice = async (device: any): Promise<CustomerDevice> => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
     const id = device.id || crypto.randomUUID();
     const now = getNowISO();
 

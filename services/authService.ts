@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../supabaseClient.ts';
 import { User, PermissionProfile, AuditActionType, AuditEntityType } from '../types.ts';
 import { getNowISO } from '../utils/dateUtils.ts';
-import { fetchWithCache, clearCache, getAllCacheKeys, fetchWithRetry } from './cacheUtils.ts';
+import { fetchWithCache, clearCache, getAllCacheKeys, fetchWithRetry, getMyCompanyId } from './cacheUtils.ts';
 import { addAuditLog } from './auditService.ts';
 
 // --- PERMISSIONS HELPERS ---
@@ -133,7 +133,7 @@ export const getProfile = async (userId: string): Promise<User | null> => {
 };
 
 export const getUsers = async (): Promise<User[]> => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
     const cacheKey = `users_${userCompanyId || 'all'}`;
     
     return fetchWithCache(cacheKey, async () => {
@@ -156,7 +156,7 @@ export const addUser = async (data: any) => {
         auth: { persistSession: false }
     });
 
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
 
     // 1. Create entry in Auth
     const { data: authData, error: authError } = await tempSupabase.auth.signUp({
@@ -322,7 +322,7 @@ export const registerAdmin = async (name: string, email: string, password_param:
 };
 
 export const checkAdminExists = async (): Promise<boolean> => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
     let query = supabase
         .from('users')
         .select('*', { count: 'exact', head: true })
@@ -368,7 +368,7 @@ export const resendConfirmationEmail = async (email: string) => {
 // --- PERMISSIONS ---
 
 export const getPermissionProfiles = async (): Promise<PermissionProfile[]> => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
     const cacheKey = `permission_profiles_${userCompanyId || 'all'}`;
     
     return fetchWithCache(cacheKey, async () => {

@@ -3,7 +3,7 @@ import { supabase } from '../supabaseClient.ts';
 import { Product, AuditActionType, AuditEntityType, StockHistoryEntry } from '../types.ts';
 import { getNowISO } from '../utils/dateUtils.ts';
 import { sortProductsCommercial } from '../utils/productSorting.ts';
-import { fetchWithCache, clearCache, fetchWithRetry } from './cacheUtils.ts';
+import { fetchWithCache, clearCache, fetchWithRetry, getMyCompanyId } from './cacheUtils.ts';
 import { formatCurrency } from '../utils/formatters.ts';
 import { addAuditLog } from './auditService.ts';
 
@@ -41,7 +41,7 @@ export const mapProduct = (p: any): Product => {
 };
 
 export const getProducts = async (filters: { model?: string, categoryId?: string, brandId?: string, onlyInStock?: boolean, select?: string } = {}): Promise<Product[]> => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
     const cacheKey = `products_${userCompanyId || 'all'}_${JSON.stringify(filters)}`;
     return fetchWithCache(cacheKey, async () => {
         return fetchWithRetry(async () => {
@@ -75,7 +75,7 @@ export const getProducts = async (filters: { model?: string, categoryId?: string
  * de dados transferidos e eliminando o risco de truncamento.
  */
 export const getProductsInStock = async (): Promise<Product[]> => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
     const cacheKey = `products_in_stock_full_${userCompanyId || 'all'}`;
     return fetchWithCache(cacheKey, async () => {
         return fetchWithRetry(async () => {
@@ -124,20 +124,20 @@ export const getProductsInStock = async (): Promise<Product[]> => {
                     inconsistentProducts.map(p => `${p.model} (${p.id})`)
                 );
 
-                // Corrige o banco assincronamente — best-effort, não bloqueia o usuário
-                Promise.allSettled(
-                    inconsistentProducts.map(p =>
-                        supabase.from('products').update({ stock: 0 }).eq('id', p.id)
-                    )
-                ).then(results => {
-                    results.forEach((r, i) => {
-                        if (r.status === 'rejected') {
-                            console.error(`[getProductsInStock] Falha ao corrigir ${inconsistentProducts[i].id}:`, r.reason);
+                const badIdList = Array.from(new Set(inconsistentProducts.map(p => p.id)));
+                const badIds = new Set(badIdList);
+
+                // Corrige o banco em lote único assincronamente — best-effort, não bloqueia o usuário
+                supabase
+                    .from('products')
+                    .update({ stock: 0 })
+                    .in('id', badIdList)
+                    .then(({ error: fixError }) => {
+                        if (fixError) {
+                            console.error('[getProductsInStock] Falha ao corrigir estoque inconsistente:', fixError);
                         }
                     });
-                });
 
-                const badIds = new Set(inconsistentProducts.map(p => p.id));
                 allProducts = allProducts.filter(p => !badIds.has(p.id));
             }
 

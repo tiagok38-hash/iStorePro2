@@ -15,8 +15,8 @@ import { useToast } from './ToastContext.tsx';
 // =====================================================
 // CONFIGURAÇÕES DE SESSÃO E TIMEOUTS
 // =====================================================
-const KEEP_ALIVE_INTERVAL = 30 * 1000;
-const BACKGROUND_REFRESH_THRESHOLD = 60 * 1000;
+const KEEP_ALIVE_INTERVAL = 5 * 60 * 1000; // 5 minutos (apenas aba visível)
+const BACKGROUND_REFRESH_THRESHOLD = 5 * 60 * 1000; // 5 minutos fora da aba
 
 interface UserContextData {
   user: User | null;
@@ -127,10 +127,21 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const keepAliveRef = useRef<NodeJS.Timeout | null>(null);
   const isMountedRef = useRef(true);
   const lastActiveRef = useRef<number>(Date.now());
+  const userRef = useRef<User | null>(user);
+  const sessionRef = useRef<any | null>(session);
+  const isOnlineRef = useRef<boolean>(isOnline);
+  const loadingRef = useRef<boolean>(loading);
+  const inFlightCheckRef = useRef<Promise<void> | null>(null);
 
-  const reloadCriticalData = useCallback(async (userId: string) => {
-    clearCache(['products', 'sales', 'permissions_profiles', 'cash_sessions', 'cash_sessions_' + userId]);
-    window.dispatchEvent(new CustomEvent('app-reloadData'));
+  useEffect(() => { userRef.current = user; }, [user]);
+  useEffect(() => { sessionRef.current = session; }, [session]);
+  useEffect(() => { isOnlineRef.current = isOnline; }, [isOnline]);
+  useEffect(() => { loadingRef.current = loading; }, [loading]);
+
+  const reloadCriticalData = useCallback(async (userId: string, clearHeavyCaches = true) => {
+    if (clearHeavyCaches) {
+      clearCache(['products', 'sales', 'permission_profiles', 'cash_sessions', 'cash_sessions_' + userId]);
+    }
     try {
       const sessions = await getCashSessions(userId);
       const active = sessions.find(s => s.status === 'aberto');
@@ -202,10 +213,14 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, []);
 
-  const checkSession = useCallback(async (forceRefreshData = false) => {
+  const checkSession = useCallback(async (forceRefreshData = false, clearHeavyCaches = false) => {
+    if (!forceRefreshData && inFlightCheckRef.current) {
+      return inFlightCheckRef.current;
+    }
+
     const now = Date.now();
     const lastCheck = parseInt(sessionStorage.getItem('last_auth_check') || '0');
-    if (!forceRefreshData && (now - lastCheck < 2000)) return;
+    if (!forceRefreshData && (now - lastCheck < 3000)) return;
     sessionStorage.setItem('last_auth_check', now.toString());
 
     if (!navigator.onLine) {
@@ -215,71 +230,86 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     setIsOnline(true);
 
-    const loadingTimeout = setTimeout(() => {
-      if (loading && isMountedRef.current) {
-        console.warn('UserContext: CheckSession loading timeout hit. Forcing loading false.');
-        setLoading(false);
-      }
-    }, 15000);
+    const runCheck = async () => {
+      const loadingTimeout = setTimeout(() => {
+        if (loadingRef.current && isMountedRef.current) {
+          console.warn('UserContext: CheckSession loading timeout hit. Forcing loading false.');
+          setLoading(false);
+        }
+      }, 15000);
 
-    try {
-      const { data: { session: currentSession }, error } = await supabase.auth.getSession();
-      if (error) {
-        if (error.message.includes('invalid_grant') || error.message.includes('refresh_token_not_found')) {
+      try {
+        const { data: { session: currentSession }, error } = await supabase.auth.getSession();
+        if (error) {
+          if (error.message.includes('invalid_grant') || error.message.includes('refresh_token_not_found')) {
+            await updateUserAndPermissions(null);
+          }
+          return;
+        }
+
+        const currentUser = userRef.current;
+        const currentStoredSession = sessionRef.current;
+
+        if (currentSession?.user) {
+          setSession(currentSession);
+          if (!currentUser || currentUser.id !== currentSession.user.id || forceRefreshData) {
+            const profile = await getProfile(currentSession.user.id);
+            const userData = profile || {
+              id: currentSession.user.id,
+              email: currentSession.user.email || '',
+              name: currentSession.user.user_metadata?.name || 'Usuário',
+              permissionProfileId: '',
+              phone: '',
+              createdAt: currentSession.user.created_at
+            } as User;
+
+            if (profile && profile.permissionProfileId !== 'profile-admin') {
+              const localSessionId = localStorage.getItem('local_session_id');
+              if (profile.lastSessionId && profile.lastSessionId !== localSessionId) {
+                showToast('Sua conta foi conectada em outro dispositivo. Desconectando...', 'warning');
+                await updateUserAndPermissions(null);
+                return;
+              }
+            }
+
+            await updateUserAndPermissions(userData, currentSession);
+            if (forceRefreshData) await reloadCriticalData(userData.id, clearHeavyCaches);
+          } else {
+            if (currentStoredSession?.access_token !== currentSession.access_token) setSession(currentSession);
+            if (currentUser && currentUser.permissionProfileId !== 'profile-admin') {
+              const latestProfile = await getProfile(currentUser.id);
+              const localSessionId = localStorage.getItem('local_session_id');
+              if (latestProfile?.lastSessionId && latestProfile.lastSessionId !== localSessionId) {
+                showToast('Login detectado em outro navegador/dispositivo.', 'warning');
+                await updateUserAndPermissions(null);
+              }
+            }
+          }
+        } else if (currentUser) {
           await updateUserAndPermissions(null);
         }
-        return;
-      }
-
-      if (currentSession?.user) {
-        setSession(currentSession);
-        if (!user || user.id !== currentSession.user.id || forceRefreshData) {
-          const profile = await getProfile(currentSession.user.id);
-          const userData = profile || {
-            id: currentSession.user.id,
-            email: currentSession.user.email || '',
-            name: currentSession.user.user_metadata?.name || 'Usuário',
-            permissionProfileId: '',
-            phone: '',
-            createdAt: currentSession.user.created_at
-          } as User;
-
-          if (profile && profile.permissionProfileId !== 'profile-admin') {
-            const localSessionId = localStorage.getItem('local_session_id');
-            if (profile.lastSessionId && profile.lastSessionId !== localSessionId) {
-              showToast('Sua conta foi conectada em outro dispositivo. Desconectando...', 'warning');
-              await updateUserAndPermissions(null);
-              return;
-            }
-          }
-
-          await updateUserAndPermissions(userData, currentSession);
-          if (forceRefreshData) await reloadCriticalData(userData.id);
-        } else {
-          if (session?.access_token !== currentSession.access_token) setSession(currentSession);
-          if (user && user.permissionProfileId !== 'profile-admin') {
-            const latestProfile = await getProfile(user.id);
-            const localSessionId = localStorage.getItem('local_session_id');
-            if (latestProfile?.lastSessionId && latestProfile.lastSessionId !== localSessionId) {
-              showToast('Login detectado em outro navegador/dispositivo.', 'warning');
-              await updateUserAndPermissions(null);
-            }
-          }
+      } catch (err) {
+        console.error('UserContext: Erro crítico no checkSession:', err);
+      } finally {
+        clearTimeout(loadingTimeout);
+        if (isMountedRef.current) setLoading(false);
+        if (inFlightCheckRef.current === promise) {
+          inFlightCheckRef.current = null;
         }
-      } else if (user) {
-        await updateUserAndPermissions(null);
       }
-    } catch (err) {
-      console.error('UserContext: Erro crítico no checkSession:', err);
-    } finally {
-      clearTimeout(loadingTimeout);
-      if (isMountedRef.current) setLoading(false);
-    }
-  }, [user, session, updateUserAndPermissions, reloadCriticalData]);
+    };
+
+    const promise = runCheck();
+    inFlightCheckRef.current = promise;
+    return promise;
+  }, [updateUserAndPermissions, reloadCriticalData, showToast]);
+
+  const checkSessionRef = useRef(checkSession);
+  useEffect(() => { checkSessionRef.current = checkSession; }, [checkSession]);
 
   useEffect(() => {
     isMountedRef.current = true;
-    checkSession(true);
+    checkSessionRef.current(true, false);
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, newSession) => {
       switch (event) {
@@ -287,15 +317,17 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         case 'TOKEN_REFRESHED':
           if (newSession) {
             setSession(newSession);
-            if (!user || user.id !== newSession.user.id) checkSession(true);
+            if (!userRef.current || userRef.current.id !== newSession.user.id) {
+              checkSessionRef.current(true, false);
+            }
           }
           break;
         case 'SIGNED_OUT':
           await updateUserAndPermissions(null);
-          clearCache(Object.keys(localStorage).concat(['products', 'sales', 'users', 'cash_sessions', 'company_info']));
+          clearCache(['products', 'sales', 'users', 'cash_sessions', 'company_info', 'permission_profiles']);
           break;
         case 'USER_UPDATED':
-          checkSession(false);
+          checkSessionRef.current(false);
           break;
       }
     });
@@ -304,27 +336,31 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (document.visibilityState === 'visible') {
         const now = Date.now();
         const timeAway = now - lastActiveRef.current;
-        checkSession(timeAway > BACKGROUND_REFRESH_THRESHOLD);
         lastActiveRef.current = now;
+        if (timeAway > BACKGROUND_REFRESH_THRESHOLD) {
+          checkSessionRef.current(true, false);
+        } else if (timeAway > 10 * 1000) {
+          checkSessionRef.current(false, false);
+        }
       } else {
         lastActiveRef.current = Date.now();
       }
     };
 
-    const handleOnline = () => { setIsOnline(true); checkSession(true); };
+    const handleOnline = () => { setIsOnline(true); checkSessionRef.current(true, false); };
     const handleOffline = () => setIsOnline(false);
 
     window.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', handleVisibilityChange);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
     keepAliveRef.current = setInterval(async () => {
-      if (user && isOnline) {
+      if (document.visibilityState !== 'visible') return;
+      if (userRef.current && isOnlineRef.current) {
         const { error } = await supabase.auth.getUser();
         if (error) {
           console.warn('Keep-alive: Auth error, checking session...', error.message);
-          checkSession(false);
+          checkSessionRef.current(false);
         }
       }
     }, KEEP_ALIVE_INTERVAL);
@@ -333,12 +369,11 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       isMountedRef.current = false;
       subscription.unsubscribe();
       window.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', handleVisibilityChange);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       if (keepAliveRef.current) clearInterval(keepAliveRef.current);
     };
-  }, []);
+  }, [updateUserAndPermissions]);
 
   const login = useCallback(async (email: string, password_param: string) => {
     const userData = await apiLogin(email, password_param);
@@ -366,10 +401,10 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } catch (e) { console.warn("Erro logout API", e); }
     setOpenCashSession(null);
     // Limpeza completa de cache sensível ao usuário
-    clearCache(['products', 'sales', 'users', 'cash_sessions', 'company_info', 'permissions_profiles']);
+    clearCache(['products', 'sales', 'users', 'cash_sessions', 'company_info', 'permission_profiles']);
   }, [user?.id, user?.name, updateUserAndPermissions]);
 
-  const refreshPermissions = useCallback(async () => { if (user) await checkSession(true); }, [user, checkSession]);
+  const refreshPermissions = useCallback(async () => { if (user) await checkSession(true, true); }, [user, checkSession]);
 
   const contextValue = React.useMemo(() => ({
     user, isAuthenticated, loading, permissions, isOnline, session, openCashSession,

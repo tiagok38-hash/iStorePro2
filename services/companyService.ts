@@ -4,13 +4,13 @@
  */
 import { supabase } from '../supabaseClient.ts';
 import { CompanyInfo, AuditActionType, AuditEntityType } from '../types.ts';
-import { fetchWithCache, clearCache, fetchWithRetry } from './cacheUtils.ts';
+import { fetchWithCache, clearCache, fetchWithRetry, getMyCompanyId } from './cacheUtils.ts';
 import { addAuditLog } from './auditService.ts';
 
 export const getCompanyInfo = async (): Promise<CompanyInfo | null> => {
     return fetchWithCache('company_info', async () => {
         return fetchWithRetry(async () => {
-            const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+            const userCompanyId = await getMyCompanyId();
             const query = supabase.from('companies').select('*');
             if (userCompanyId) query.eq('id', userCompanyId);
 
@@ -50,7 +50,7 @@ export const getCompanyInfo = async (): Promise<CompanyInfo | null> => {
 };
 
 export const updateCompanyInfo = async (data: CompanyInfo, userId: string = 'system', userName: string = 'Sistema') => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
 
     // Map camelCase frontend fields to snake_case database columns
     const payload: Record<string, any> = {

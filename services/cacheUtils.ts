@@ -2,9 +2,12 @@
  * Sistema de Cache e utilitários de rede compartilhados entre todos os serviços.
  * Extraído do mockApi.ts para permitir a modularização dos serviços.
  */
+import { supabase } from '../supabaseClient.ts';
 
 // --- CACHE SYSTEM ---
 const cache: Record<string, { data: any, timestamp: number }> = {};
+const inFlightRequests: Record<string, Promise<any>> = {};
+const cacheVersions: Record<string, number> = {};
 export const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 export const METADATA_TTL = 30 * 60 * 1000; // 30 minutes
 
@@ -16,18 +19,43 @@ export const fetchWithCache = async <T>(key: string, fetcher: () => Promise<T>, 
     if (cache[key] && (now - cache[key].timestamp < ttl)) {
         return cache[key].data;
     }
-    const data = await fetcher();
-    cache[key] = { data, timestamp: now };
-    return data;
+
+    if (inFlightRequests[key]) {
+        return inFlightRequests[key] as Promise<T>;
+    }
+
+    const startVersion = cacheVersions[key] || 0;
+    const requestPromise = (async () => {
+        try {
+            const data = await fetcher();
+            if ((cacheVersions[key] || 0) === startVersion) {
+                cache[key] = { data, timestamp: Date.now() };
+            }
+            return data;
+        } finally {
+            if (inFlightRequests[key] === requestPromise) {
+                delete inFlightRequests[key];
+            }
+        }
+    })();
+
+    inFlightRequests[key] = requestPromise;
+    return requestPromise;
+};
+
+const invalidateKey = (k: string) => {
+    delete cache[k];
+    delete inFlightRequests[k];
+    cacheVersions[k] = (cacheVersions[k] || 0) + 1;
 };
 
 export const clearCache = (keys: string[]) => {
-    const cacheKeys = Object.keys(cache);
+    const knownKeys = Array.from(new Set([...Object.keys(cache), ...Object.keys(inFlightRequests)]));
     keys.forEach(key => {
-        delete cache[key];
-        cacheKeys.forEach(ck => {
+        invalidateKey(key);
+        knownKeys.forEach(ck => {
             if (ck === key || ck.startsWith(key + '_')) {
-                delete cache[ck];
+                invalidateKey(ck);
             }
         });
     });
@@ -41,13 +69,29 @@ export const clearCache = (keys: string[]) => {
 /** Retorna todas as keys atuais do cache (para clear all) */
 export const getAllCacheKeys = () => Object.keys(cache);
 
+/** Retorna o company_id do usuário autenticado com cache em memória (evita chamadas RPC repetidas). */
+export const getMyCompanyId = async (): Promise<string | null> => {
+    const { data: { session } } = await supabase.auth.getSession();
+    const userId = session?.user?.id;
+    if (!userId) return null;
+
+    return fetchWithCache(`my_company_id_${userId}`, async () => {
+        const { data, error } = await supabase.rpc('get_my_company_id');
+        if (error) {
+            console.warn('cacheUtils: Erro ao buscar get_my_company_id:', error.message);
+            return null;
+        }
+        return data ?? null;
+    }, METADATA_TTL);
+};
+
 cacheChannel.onmessage = (event) => {
     if (event.data && event.data.type === 'CLEAR_CACHE' && Array.isArray(event.data.prefixes)) {
-        const cacheKeys = Object.keys(cache);
+        const knownKeys = Array.from(new Set([...Object.keys(cache), ...Object.keys(inFlightRequests)]));
         event.data.prefixes.forEach((prefix: string) => {
-            cacheKeys.forEach(ck => {
+            knownKeys.forEach(ck => {
                 if (ck === prefix || ck.startsWith(prefix + '_')) {
-                    delete cache[ck];
+                    invalidateKey(ck);
                 }
             });
         });

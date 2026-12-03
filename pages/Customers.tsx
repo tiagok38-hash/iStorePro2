@@ -415,7 +415,12 @@ const CustomersAndSuppliers: React.FC = () => {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    const isFetchingRef = useRef(false);
+    const pendingReloadRef = useRef(false);
+
     const fetchData = useCallback(async (silent = false, retryCount = 0) => {
+        if (isFetchingRef.current && retryCount === 0) return;
+        isFetchingRef.current = true;
         if (!silent) setLoading(true);
         try {
             const [customersData, productsData, suppliersData, purchasesData, usersData, installmentsResult] = await Promise.all([
@@ -478,6 +483,7 @@ const CustomersAndSuppliers: React.FC = () => {
 
             if (!silent) showToast('Erro ao carregar dados.', 'error');
         } finally {
+            isFetchingRef.current = false;
             if (!silent) setLoading(false);
         }
     }, [showToast]);
@@ -487,20 +493,32 @@ const CustomersAndSuppliers: React.FC = () => {
 
         // Recarrega silenciosamente quando outra parte do sistema invalida o cache
         // (ex: atualização de limite de crédito feita no PDV via crediário)
-        const handleReload = () => fetchData(true);
-        window.addEventListener('app-reloadData', handleReload);
-
-        const channel = new BroadcastChannel('app_cache_sync');
-        channel.onmessage = (event) => {
-            if (document.visibilityState !== 'visible') return;
-            if (event.data?.type === 'CLEAR_CACHE') {
+        let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+        const handleReload = () => {
+            if (document.visibilityState !== 'visible') {
+                pendingReloadRef.current = true;
+                return;
+            }
+            if (reloadTimer) clearTimeout(reloadTimer);
+            reloadTimer = setTimeout(() => {
                 fetchData(true);
+            }, 300);
+        };
+
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible' && pendingReloadRef.current) {
+                pendingReloadRef.current = false;
+                handleReload();
             }
         };
 
+        window.addEventListener('app-reloadData', handleReload);
+        document.addEventListener('visibilitychange', handleVisibility);
+
         return () => {
+            if (reloadTimer) clearTimeout(reloadTimer);
             window.removeEventListener('app-reloadData', handleReload);
-            channel.close();
+            document.removeEventListener('visibilitychange', handleVisibility);
         };
     }, [fetchData]);
 

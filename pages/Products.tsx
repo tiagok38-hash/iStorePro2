@@ -478,10 +478,14 @@ const Products: React.FC = () => {
         if (products.length === 0 || tradeInProductIds.size === 0) return;
         const toFix = products.filter(p => tradeInProductIds.has(String(p.id)) && p.origin !== 'Troca');
         if (toFix.length > 0) {
-            toFix.forEach(p => {
-                p.origin = 'Troca';
-                supabase.from('products').update({ origin: 'Troca' }).eq('id', p.id).then();
-            });
+            toFix.forEach(p => { p.origin = 'Troca'; });
+            supabase
+                .from('products')
+                .update({ origin: 'Troca' })
+                .in('id', toFix.map(p => p.id))
+                .then(({ error }) => {
+                    if (error) console.warn('[Products] Falha ao corrigir origin de troca em lote:', error.message);
+                });
         }
     }, [products, tradeInProductIds]);
 

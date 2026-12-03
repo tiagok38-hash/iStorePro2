@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     XCircleIcon, ArchiveBoxIcon} from '../components/icons.tsx';
@@ -90,12 +90,17 @@ const POS: React.FC = () => {
     const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
     const [sessionToReopen, setSessionToReopen] = useState<CashSession | null>(null);
 
+    const isFetchingRef = useRef(false);
+    const pendingReloadRef = useRef(false);
+
     const fetchData = useCallback(async (silent = false, retryCount = 0) => {
         if (!user?.id) {
             console.warn('POS: fetchData skipped - user.id not available');
             if (loading) setLoading(false);
             return;
         }
+        if (isFetchingRef.current && retryCount === 0) return;
+        isFetchingRef.current = true;
 
         if (!silent) {
             setLoading(true);
@@ -157,6 +162,7 @@ const POS: React.FC = () => {
 
             if (!silent) setError(error.message || 'Falha ao carregar os dados do PDV.');
         } finally {
+            isFetchingRef.current = false;
             if (!silent) setLoading(false);
         }
     }, [user?.id]);
@@ -164,27 +170,35 @@ const POS: React.FC = () => {
     useEffect(() => {
         if (user?.id) {
             fetchData();
-        } else {
         }
 
-        // Smart Reload Listener
+        // Smart Reload Listener (cacheUtils já propaga eventos entre abas via app-reloadData)
+        let reloadTimer: ReturnType<typeof setTimeout> | null = null;
         const handleSmartReload = () => {
-            fetchData(true);
-        };
-        window.addEventListener('app-reloadData', handleSmartReload);
-
-        const channel = new BroadcastChannel('app_cache_sync');
-        channel.onmessage = (event) => {
-            if (document.visibilityState !== 'visible') return;
-            if (event.data && event.data.type === 'CLEAR_CACHE') {
-                // If anything related to POS changes (sales, sessions, products), reload
+            if (document.visibilityState !== 'visible') {
+                pendingReloadRef.current = true;
+                return;
+            }
+            if (reloadTimer) clearTimeout(reloadTimer);
+            reloadTimer = setTimeout(() => {
                 fetchData(true);
+            }, 300);
+        };
+
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible' && pendingReloadRef.current) {
+                pendingReloadRef.current = false;
+                handleSmartReload();
             }
         };
 
+        window.addEventListener('app-reloadData', handleSmartReload);
+        document.addEventListener('visibilitychange', handleVisibility);
+
         return () => {
+            if (reloadTimer) clearTimeout(reloadTimer);
             window.removeEventListener('app-reloadData', handleSmartReload);
-            channel.close();
+            document.removeEventListener('visibilitychange', handleVisibility);
         };
     }, [fetchData, user?.id]);
 

@@ -3,14 +3,14 @@ import { supabase } from '../supabaseClient.ts';
 import { CashSession, AuditActionType, AuditEntityType } from '../types.ts';
 import { getTodayDateString, getNowISO, formatDateTimeBR } from '../utils/dateUtils.ts';
 import { formatCurrency } from '../utils/formatters.ts';
-import { fetchWithCache, fetchWithRetry, clearCache } from './cacheUtils.ts';
+import { fetchWithCache, fetchWithRetry, clearCache, getMyCompanyId } from './cacheUtils.ts';
 import { addAuditLog } from './auditService.ts';
 import { getProfile, resolvePermissions } from './authService.ts';
 
 // --- CASH SESSIONS ---
 
 export const getCashSessions = async (currentUserId?: string): Promise<CashSession[]> => {
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
     const cacheKey = `cash_sessions_${userCompanyId || 'all'}_${currentUserId || 'all'}`;
     
     return fetchWithCache(cacheKey, async () => {
@@ -126,7 +126,7 @@ export const addCashSession = async (data: any, odId: string = 'system', userNam
         throw new Error(`O usuário já possui um caixa ${status} para a data de hoje (${formatDateTimeBR(existing.open_time)}). Não é permitido abrir múltiplos caixas no mesmo dia.`);
     }
 
-    const { data: userCompanyId } = await supabase.rpc('get_my_company_id');
+    const userCompanyId = await getMyCompanyId();
 
     // Use snake_case column names (Supabase default)
     const session = {

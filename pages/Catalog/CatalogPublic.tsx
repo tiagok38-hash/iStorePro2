@@ -585,34 +585,19 @@ const CatalogPublic: React.FC = () => {
 
         loadData();
 
-        // Realtime Subscription
-        const channel = supabase
-            .channel(`catalog-public-changes-${slug}`)
-            .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'catalog_items' },
-                () => {
-                    loadData();
-                }
-            )
-            .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'catalog_sections' },
-                () => {
-                    loadData();
-                }
-            )
-            .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'company_info' },
-                () => {
-                    loadData();
-                }
-            )
-            .subscribe();
+        // Atualiza os dados somente quando o visitante retorna à aba após > 2 min,
+        // evitando manter 3 canais Realtime abertos por visitante anônimo.
+        let lastLoadedAt = Date.now();
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible' && Date.now() - lastLoadedAt > 2 * 60 * 1000) {
+                lastLoadedAt = Date.now();
+                loadData();
+            }
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
 
         return () => {
-            supabase.removeChannel(channel);
+            document.removeEventListener('visibilitychange', handleVisibility);
         };
     }, [slug]);
 
