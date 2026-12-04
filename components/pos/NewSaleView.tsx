@@ -11,7 +11,7 @@ import {
     TrashIcon, SearchIcon, XCircleIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, SpinnerIcon
 } from '../icons.tsx';
 import { searchProducts } from '../../services/productService.ts';
-import { getCustomerById, updateCustomer } from '../../services/customerService.ts';
+import { getCustomerById, updateCustomer, syncCustomerCreditLimit } from '../../services/customerService.ts';
 import { useToast } from '../../contexts/ToastContext.tsx';
 import SearchableDropdown from '../SearchableDropdown.tsx';
 import CurrencyInput from '../CurrencyInput.tsx';
@@ -80,8 +80,13 @@ export const NewSaleView: React.FC<NewSaleViewProps> = (props) => {
         setFreshCustomer(null);
         setIsFetchingCustomer(true);
         try {
-            const fresh = await getCustomerById(customerId);
-            if (fresh) setFreshCustomer(fresh);
+            const [fresh, realUsed] = await Promise.all([
+                getCustomerById(customerId),
+                syncCustomerCreditLimit(customerId)
+            ]);
+            if (fresh) {
+                setFreshCustomer({ ...fresh, credit_used: realUsed });
+            }
         } catch (err) {
             console.error('[openCreditModal] Error fetching fresh customer:', err);
         } finally {
